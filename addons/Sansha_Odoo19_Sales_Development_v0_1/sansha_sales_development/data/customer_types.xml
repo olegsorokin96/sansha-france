@@ -1,0 +1,6 @@
+<odoo noupdate="1">
+  <record id="type_shop" model="sansha.customer.type"><field name="name">Shop</field><field name="prefix">W</field></record>
+  <record id="type_school" model="sansha.customer.type"><field name="name">School</field><field name="prefix">S</field></record>
+  <record id="type_theatre" model="sansha.customer.type"><field name="name">Theatre</field><field name="prefix">C</field></record>
+  <record id="activity_followup" model="mail.activity.type"><field name="name">Sansha Customer Follow-up</field><field name="icon">fa-envelope-o</field><field name="res_model">sansha.crm.opportunity</field></record>
+</odoo>

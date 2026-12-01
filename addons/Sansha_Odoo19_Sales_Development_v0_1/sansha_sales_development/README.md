@@ -1,0 +1,86 @@
+# Sansha Sales Development — Odoo 19.0, first test release
+
+Version: `19.0.1.0.0`. This is source code for a native Odoo add-on, not an installed service.
+
+## Included
+
+- Campaigns using **any values of the configured Report Category product field**, or standard Odoo product categories with optional subcategories.
+- Custom Report Category field auto-detection by its English label; manual field selection if detection is ambiguous. Supports stored text, selection and many-to-one fields on product variants or templates. No guessed technical field name.
+- Customer grouping by **normalised reference code**: trim outer whitespace, uppercase; do not strip suffixes, hyphens or internal characters. Blank codes remain separate commercial accounts.
+- Positive confirmed Sales order lines from all same-code commercial customer records, including archived duplicate accounts. Contact/delivery orders roll up to their commercial account before same-code aggregation.
+- W / S / C type rules, configurable additional prefixes and per-contact overrides. Unrecognised prefixes are retained unless a type filter excludes them.
+- Countries, salespeople, selected customers, dates and one selected Odoo company per campaign.
+- “Bought none of the categories” or “missing at least one”; active customers, no-order accounts, or both.
+- One customer follow-up per code per campaign. Recalculation preserves edited drafts, notes, stage and next-contact date.
+- Manager and employee roles. Employees can work on their own follow-ups; managers see all permitted-company follow-ups.
+- Bulk assignment/transfer updates the standard Salesperson on **all source commercial records in the selected code groups**. Existing Contacts access remains governed by Odoo's standard permissions; this add-on does not hide the rest of Odoo's Contacts application.
+- Native chatter, scheduled activities, list/kanban/pivot views and customer-card entry point.
+- English interface; English/Spanish/German/Italian/French proposal templates. Country chooses ES/DE/AT/IT/FR; other cases use a supported Odoo contact language or English. Language and draft remain editable. Category names use existing Odoo translations when available; review labels before sending.
+- Editable drafts, `.eml` download, explicit **Mark as Sent Manually** with a full text snapshot in internal history.
+- Manual “Check New Purchases” identifies a positive new confirmed order in a previously missing category across all source records. This is not marketing attribution and does not prove delivery of an email.
+
+## Not in this release
+
+- No automatic email sending, mailbox synchronisation, reply capture or delivery tracking.
+- No automatic scheduled audience refresh/cron. Managers use Find Customers and Check New Purchases. Activities appear in Odoo; reminders follow the existing Odoo configuration.
+- POS, invoices, credit notes, stock returns and negative order lines are **not** included in purchase analysis. Zero-quantity lines, quotations, cancelled orders and down payments are excluded. Positive free samples count as category purchases.
+- No physical merging, deletion or rewriting of source customers, orders, invoices or accounting entries.
+- No cross-company aggregation within a campaign. Shared customers are allowed; orders are restricted to the campaign company.
+- No historical category snapshot: classification uses the product's current report/category field. Reclassifying products may change a recalculated audience.
+- No full customer-by-category analytical matrix yet. The initial views cover campaign queues and progress by campaign/employee/stage.
+- No discount or promo-code generation. Approve commercial terms and edit templates before outreach.
+
+## Install on Odoo.sh staging/development
+
+1. Copy `sansha_sales_development/` into a recognised custom add-ons directory in a **test branch** of the existing Odoo 19 repository. Keep the existing repository layout. Do not copy exports or client data into Git.
+2. Push that test branch and let Odoo.sh build. Use a staging database copied from the relevant company so existing custom Report Category fields and sales history are present.
+3. Enable developer mode, update the Apps list and install **Sansha Sales Development**.
+4. In developer-mode group settings, grant **Sales Development Manager** to the project owner and **Sales Development User** to the selected employees. The manager group implies standard Sales administrator access. The employee group implies standard Sales own-document access.
+5. Use existing Le Havre 2–8 accounts. This module does not create accounts, passwords, employees or licences. Confirm each account's allowed companies.
+6. Go to **Sales Development → Category Campaigns → New**. Choose the company and date range. Start with a small customer subset.
+7. Under Report Category, verify the technical field behind the English label. Save the draft campaign and click **Load Report Categories**, then select category values.
+8. Review templates and choose **Find Customers**. Inspect duplicate source records, alternate emails, ownership conflicts and missing categories.
+9. Assign/transfer selected records; sign in as an employee and check that another employee's follow-ups are inaccessible. Test real logins, not just manager filters.
+10. Download email drafts and inspect them locally. Do not send customer outreach during acceptance testing.
+
+## Employee workflow
+
+Open **My Customer Tasks**, open a card, review the recipient and language, edit and save the draft, download it, send through the work mailbox, then use **Mark as Sent Manually**. Select the next-contact date and update the result/note. Completing an activity alone does not close the campaign entry; terminal stages or a detected purchase remove the module activity.
+
+A manually marked sent message records an employee assertion. It is not SMTP evidence. Directly changing the stage to “Sent manually” is blocked so the snapshot action is used.
+
+## Ownership and duplicates
+
+The source canonical record is deterministic: the lowest-ID active commercial account in the code group on first generation. Subsequent refreshes retain that source link. All same-code source accounts contribute purchases. Archived duplicates still contribute history when the group has at least one active account. All-archived groups are not marketed to.
+
+If duplicates have different assigned salespeople, the follow-up flags the conflict and blocks initial outreach until a manager assigns the code. The transfer wizard updates all source accounts; this is a real change to the standard Odoo customer salesperson and affects other Sales screens. Review a small test group first. It does not merge database records.
+
+Different source emails are listed for review. The initial draft uses the canonical customer's email. Selecting/changing a recipient updates the campaign draft only; it does not rewrite the contact email.
+
+Campaign selection settings are frozen after generation. Duplicate the campaign for a new period/category selection. Existing customer history is preserved, rather than relabelled as a different campaign.
+
+## Local checks and Odoo integration tests
+
+From the package root:
+
+```sh
+python3 -m unittest discover -s validation -v
+python3 validation/validate_package.py
+```
+
+In an Odoo 19 test environment with PostgreSQL, run the supplied integration suite, for example:
+
+```sh
+odoo-bin -d TEST_DATABASE -i sansha_sales_development --test-enable --test-tags /sansha_sales_development --stop-after-init
+```
+
+Adapt the executable, database and add-ons paths to the actual Odoo.sh environment. Reuse normal Odoo.sh build tests where preferred. Integration tests cover duplicate-code purchase history, archived duplicates, child contacts, repeated generation, owner transfer/access, independent campaign state, inclusive period boundaries, report-field text normalisation and quotation exclusion.
+
+**Validation performed before packaging:** pure-rule tests and static Python/XML/manifest/ACL reference checks. **Not performed:** module installation, Odoo view validation, ORM integration suite, PostgreSQL constraints or browser acceptance inside Odoo. No Odoo runtime or database is available in this workspace. The first staging installation is the next required validation step; no production-readiness claim is made.
+
+## Reference documentation
+
+- https://www.odoo.com/documentation/19.0/administration/odoo_sh/first_module.html
+- https://www.odoo.com/documentation/19.0/developer/reference/orm.html
+- https://www.odoo.com/documentation/19.0/developer/reference/backend/mixins.html
+- https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html

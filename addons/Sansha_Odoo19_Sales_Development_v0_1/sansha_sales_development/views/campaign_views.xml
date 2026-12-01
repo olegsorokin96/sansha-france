@@ -1,0 +1,47 @@
+<odoo>
+  <record id="view_campaign_list" model="ir.ui.view"><field name="name">sansha.crm.campaign.list</field><field name="model">sansha.crm.campaign</field><field name="arch" type="xml">
+    <list><field name="name"/><field name="company_id" groups="base.group_multi_company"/><field name="category_source"/><field name="date_from"/><field name="date_to"/><field name="activity_scope"/><field name="state" widget="badge"/><field name="opportunity_count"/></list>
+  </field></record>
+  <record id="view_campaign_form" model="ir.ui.view"><field name="name">sansha.crm.campaign.form</field><field name="model">sansha.crm.campaign</field><field name="arch" type="xml">
+    <form><header>
+      <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="category_source != 'report'"/>
+      <button name="action_generate" type="object" string="Find Customers" class="oe_highlight" groups="sansha_sales_development.group_manager" invisible="state == 'closed'"/>
+      <button name="action_check_purchases" type="object" string="Check New Purchases" groups="sansha_sales_development.group_manager" invisible="not generated_at"/>
+      <button name="action_close" type="object" string="Close Campaign" groups="sansha_sales_development.group_manager" confirm="Close this campaign and remove its pending module activities?" invisible="state == 'closed'"/>
+      <field name="state" widget="statusbar"/>
+    </header><sheet>
+      <div class="oe_button_box" name="button_box"><button name="action_opportunities" type="object" class="oe_stat_button" icon="fa-users"><field name="opportunity_count" widget="statinfo" string="Customer Follow-ups"/></button></div>
+      <div class="oe_title"><h1><field name="name" placeholder="Category campaign — December"/></h1></div>
+      <div class="alert alert-info" role="alert">Campaigns use existing Odoo orders and products. No emails are sent automatically. Duplicate customer references are analysed as one customer code within the selected company.</div>
+      <group><group string="Category Selection">
+        <field name="category_source" readonly="generated_at"/>
+        <field name="report_field_id" invisible="category_source != 'report'" readonly="generated_at"/>
+        <field name="report_category_ids" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="category_source != 'report'" readonly="generated_at" options="{'no_create': True}"/>
+        <field name="exclude_unclassified" invisible="category_source != 'report'" readonly="generated_at"/>
+        <field name="category_ids" widget="many2many_tags" invisible="category_source != 'standard'" readonly="generated_at"/>
+        <field name="include_children" invisible="category_source != 'standard'" readonly="generated_at"/>
+        <field name="selection_mode" readonly="generated_at"/>
+      </group><group string="Analysis Period">
+        <field name="company_id" groups="base.group_multi_company" readonly="generated_at"/>
+        <field name="date_from" readonly="generated_at"/><field name="date_to" readonly="generated_at"/>
+        <field name="timezone" readonly="generated_at"/><field name="activity_scope" readonly="generated_at"/>
+        <field name="followup_days"/>
+      </group></group>
+      <notebook>
+        <page string="Audience"><group>
+          <field name="customer_type_ids" widget="many2many_tags" readonly="generated_at"/>
+          <field name="country_ids" widget="many2many_tags" readonly="generated_at"/>
+          <field name="salesperson_ids" widget="many2many_tags" readonly="generated_at"/>
+          <field name="customer_ids" widget="many2many_tags" readonly="generated_at" groups="sansha_sales_development.group_manager"/>
+          <field name="include_unreferenced" readonly="generated_at"/>
+        </group><field name="audience_note" nolabel="1"/><group><field name="generated_at"/><field name="last_refresh_at"/></group></page>
+        <page string="Email Templates"><div class="alert alert-info" role="alert">Edit the approved proposal in each language. Available placeholders: {categories} and {customer}. Category labels use the selected report field or Odoo category translations. Review these labels before outreach.</div>
+          <field name="template_ids"><list editable="bottom"><field name="language"/><field name="subject"/></list><form><group><field name="language"/><field name="subject"/></group><field name="body"/></form></field>
+        </page>
+        <page string="Customer Follow-ups"><field name="opportunity_ids" readonly="1"><list create="false" delete="false"><field name="partner_id"/><field name="reference"/><field name="user_id"/><field name="owner_conflict"/><field name="stage"/><field name="eligible"/><field name="purchase_detected"/></list></field></page>
+        <page string="Manager Notes"><field name="manager_note" nolabel="1"/></page>
+      </notebook>
+    </sheet><chatter/></form>
+  </field></record>
+  <record id="action_campaigns" model="ir.actions.act_window"><field name="name">Category Campaigns</field><field name="res_model">sansha.crm.campaign</field><field name="view_mode">list,form</field></record>
+</odoo>

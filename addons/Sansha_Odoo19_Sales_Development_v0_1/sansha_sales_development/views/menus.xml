@@ -1,0 +1,8 @@
+<odoo>
+  <menuitem id="menu_root" name="Sales Development" web_icon="sansha_sales_development,static/description/icon.svg" sequence="45" groups="sansha_sales_development.group_user"/>
+  <menuitem id="menu_my_tasks" parent="menu_root" name="My Customer Tasks" action="action_my_opportunities" sequence="10"/>
+  <menuitem id="menu_campaigns" parent="menu_root" name="Category Campaigns" action="action_campaigns" sequence="20"/>
+  <menuitem id="menu_followups" parent="menu_root" name="All Follow-ups" action="action_opportunities" sequence="30" groups="sansha_sales_development.group_manager"/>
+  <menuitem id="menu_unassigned" parent="menu_root" name="Unassigned" action="action_unassigned" sequence="40" groups="sansha_sales_development.group_manager"/>
+  <menuitem id="menu_types" parent="menu_root" name="Customer Code Types" action="action_customer_types" sequence="90" groups="sansha_sales_development.group_manager"/>
+</odoo>
