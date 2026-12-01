@@ -2,11 +2,11 @@ id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_type_user,Customer types user,model_sansha_customer_type,group_user,1,0,0,0
 access_type_manager,Customer types manager,model_sansha_customer_type,group_manager,1,1,1,0
 access_campaign_user,Campaign user,model_sansha_crm_campaign,group_user,1,0,0,0
-access_campaign_manager,Campaign manager,model_sansha_crm_campaign,group_manager,1,1,1,0
+access_campaign_manager,Campaign manager,model_sansha_crm_campaign,group_manager,1,1,1,1
 access_template_user,Template user,model_sansha_crm_template,group_user,1,0,0,0
 access_template_manager,Template manager,model_sansha_crm_template,group_manager,1,1,1,1
 access_opportunity_user,Followup user,model_sansha_crm_opportunity,group_user,1,1,0,0
-access_opportunity_manager,Followup manager,model_sansha_crm_opportunity,group_manager,1,1,1,0
+access_opportunity_manager,Followup manager,model_sansha_crm_opportunity,group_manager,1,1,1,1
 access_assignment_manager,Assignment manager,model_sansha_crm_assignment,group_manager,1,1,1,1
 access_report_category_user,Report category user,model_sansha_report_category,group_user,1,0,0,0
 access_report_category_manager,Report category manager,model_sansha_report_category,group_manager,1,1,1,0

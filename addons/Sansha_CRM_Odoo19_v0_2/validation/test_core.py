@@ -5,7 +5,10 @@ import unittest
 from datetime import date, datetime
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('sd_core', ROOT / 'odoo_addons/sansha_sales_development/core.py')
+MOD = ROOT / 'sansha_sales_development'
+if not MOD.exists():
+    MOD = ROOT / 'odoo_addons/sansha_sales_development'
+spec = importlib.util.spec_from_file_location('sd_core', MOD / 'core.py')
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
 

@@ -1,6 +1,10 @@
 <odoo>
   <record id="view_opportunity_search" model="ir.ui.view"><field name="name">sansha.crm.opportunity.search</field><field name="model">sansha.crm.opportunity</field><field name="arch" type="xml"><search>
     <field name="partner_id"/><field name="reference"/><field name="campaign_id"/><field name="user_id"/>
+    <filter name="open_campaigns" string="Open Campaigns" domain="[('campaign_id.state', '!=', 'closed')]"/>
+    <separator/>
+    <filter name="closed_campaigns" string="Closed Campaigns" domain="[('campaign_id.state', '=', 'closed')]"/>
+    <separator/>
     <filter name="mine" string="My Customers" domain="[('user_id', '=', uid)]"/>
     <filter name="eligible" string="Eligible" domain="[('eligible', '=', True), ('purchase_detected', '=', False)]"/>
     <filter name="unassigned" string="Unassigned" domain="[('user_id', '=', False)]"/>
@@ -14,7 +18,7 @@
     <filter name="group_stage" string="Stage" context="{'group_by': 'stage'}"/>
     <filter name="group_country" string="Country" context="{'group_by': 'country_id'}"/>
   </search></field></record>
-  <record id="view_opportunity_list" model="ir.ui.view"><field name="name">sansha.crm.opportunity.list</field><field name="model">sansha.crm.opportunity</field><field name="arch" type="xml"><list create="false" delete="false" decoration-muted="not eligible" decoration-success="purchase_detected">
+  <record id="view_opportunity_list" model="ir.ui.view"><field name="name">sansha.crm.opportunity.list</field><field name="model">sansha.crm.opportunity</field><field name="arch" type="xml"><list create="false" delete="true" decoration-muted="not eligible" decoration-success="purchase_detected">
     <header><button name="action_assign" type="object" string="Assign / Transfer" groups="sansha_sales_development.group_manager"/></header>
     <field name="partner_id"/><field name="reference"/><field name="campaign_id"/><field name="user_id"/>
     <field name="company_id" groups="base.group_multi_company"/><field name="email_to" optional="show"/>
@@ -30,7 +34,7 @@
     </kanban>
   </field></record>
   <record id="view_opportunity_form" model="ir.ui.view"><field name="name">sansha.crm.opportunity.form</field><field name="model">sansha.crm.opportunity</field><field name="arch" type="xml">
-    <form create="false" delete="false"><header>
+    <form create="false" delete="true"><header>
       <button name="action_assign" type="object" string="Assign / Transfer" groups="sansha_sales_development.group_manager"/>
       <button name="action_prepare_draft" type="object" string="Regenerate Draft" confirm="Replace the current subject and draft with the campaign template?"/>
       <button name="action_download_email" type="object" string="Download Email Draft" class="oe_highlight" invisible="not eligible or purchase_detected"/>
@@ -52,7 +56,7 @@
     </sheet><chatter/></form>
   </field></record>
   <record id="view_opportunity_pivot" model="ir.ui.view"><field name="name">sansha.crm.opportunity.pivot</field><field name="model">sansha.crm.opportunity</field><field name="arch" type="xml"><pivot string="Campaign Progress"><field name="campaign_id" type="row"/><field name="user_id" type="row"/><field name="stage" type="col"/></pivot></field></record>
-  <record id="action_opportunities" model="ir.actions.act_window"><field name="name">Customer Follow-ups</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,kanban,form,pivot</field><field name="search_view_id" ref="view_opportunity_search"/></record>
-  <record id="action_my_opportunities" model="ir.actions.act_window"><field name="name">My Customer Tasks</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,kanban,form,pivot</field><field name="search_view_id" ref="view_opportunity_search"/><field name="context">{'search_default_mine': 1, 'search_default_eligible': 1}</field></record>
-  <record id="action_unassigned" model="ir.actions.act_window"><field name="name">Unassigned Customers</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,form</field><field name="search_view_id" ref="view_opportunity_search"/><field name="context">{'search_default_unassigned': 1}</field></record>
+  <record id="action_opportunities" model="ir.actions.act_window"><field name="name">Customer Follow-ups</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,kanban,form,pivot</field><field name="search_view_id" ref="view_opportunity_search"/><field name="context">{'search_default_open_campaigns': 1}</field></record>
+  <record id="action_my_opportunities" model="ir.actions.act_window"><field name="name">My Customer Tasks</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,kanban,form,pivot</field><field name="search_view_id" ref="view_opportunity_search"/><field name="context">{'search_default_mine': 1, 'search_default_eligible': 1, 'search_default_open_campaigns': 1}</field></record>
+  <record id="action_unassigned" model="ir.actions.act_window"><field name="name">Unassigned Customers</field><field name="res_model">sansha.crm.opportunity</field><field name="view_mode">list,form</field><field name="search_view_id" ref="view_opportunity_search"/><field name="context">{'search_default_unassigned': 1, 'search_default_open_campaigns': 1}</field></record>
 </odoo>
