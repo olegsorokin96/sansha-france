@@ -1,6 +1,6 @@
 # Validation report
 
-Release: 19.0.1.0.0
+Release: 19.0.1.0.1
 
 Local pure-rule tests: 30 passed.
 Static package checks: passed.
@@ -50,7 +50,7 @@ OK
 ## /Library/Developer/CommandLineTools/usr/bin/python3 validation/validate_package.py
 
 ```text
-PASS: Python syntax, XML parse, manifest files, local IDs, ACL model references and object buttons
+PASS: Python syntax, XML parse, manifest files, local IDs, ACL model references and object buttons; metadata deletion policies
 Models: sansha.crm.assignment, sansha.crm.campaign, sansha.crm.opportunity, sansha.crm.template, sansha.customer.type, sansha.report.category
 Odoo installation/integration tests: NOT RUN (runtime unavailable locally)
 ```

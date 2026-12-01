@@ -1,6 +1,6 @@
 # Sansha Sales Development — Odoo 19.0, first test release
 
-Version: `19.0.1.0.0`. This is source code for a native Odoo add-on, not an installed service.
+Version: `19.0.1.0.1`. This is source code for a native Odoo add-on, not an installed service.
 
 ## Included
 
@@ -84,3 +84,9 @@ Adapt the executable, database and add-ons paths to the actual Odoo.sh environme
 - https://www.odoo.com/documentation/19.0/developer/reference/orm.html
 - https://www.odoo.com/documentation/19.0/developer/reference/backend/mixins.html
 - https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html
+
+## Patch 19.0.1.0.1
+
+Fix the Odoo 19 registry setup failure: `source_field_id` targeting `ir.model.fields` can no longer use `ondelete=restrict`. Both metadata references now explicitly use `set null`; the catalog link is optional so historic category names remain if a source field is removed. Campaign generation still requires a valid source field and selection. Static validation now rejects forbidden deletion policies on links to `ir.model` and `ir.model.fields`.
+
+Replace the existing Python module files on the same staging branch, commit/push and wait for a rebuilt Odoo.sh process before retrying Activate. Uploading data through Import Module is not a substitute for replacing a Python add-on. If the previous install failed, retry Activate after the new code is loaded; if the module is already installed, use Upgrade. Do not edit the database schema manually.

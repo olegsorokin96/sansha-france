@@ -13,6 +13,16 @@ methods = {}
 inherited_methods = set()
 for p in MOD.rglob('*.py'):
     tree = ast.parse(p.read_text(), filename=str(p))
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == 'Many2one'):
+            continue
+        kw = {k.arg: k.value for k in call.keywords if k.arg}
+        comodel = call.args[0] if call.args else kw.get('comodel_name')
+        if not isinstance(comodel, ast.Constant) or comodel.value not in ('ir.model', 'ir.model.fields'):
+            continue
+        ondelete = ast.literal_eval(kw['ondelete']) if 'ondelete' in kw else ('restrict' if 'required' in kw and ast.literal_eval(kw['required']) else 'set null')
+        assert ondelete != 'restrict', f'{p}: Odoo metadata Many2one cannot use ondelete=restrict'
+        assert not (ondelete == 'set null' and 'required' in kw and ast.literal_eval(kw['required'])), f'{p}: required metadata link cannot use set null'
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             inherited_methods.update(n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
@@ -53,6 +63,6 @@ for row in accesses:
     assert model_id in {'model_' + m.replace('.', '_') for m in models}, model_id
     assert row['group_id:id'] in ids, row['group_id:id']
     assert row['group_id:id'], 'Public model access is not intended'
-print('PASS: Python syntax, XML parse, manifest files, local IDs, ACL model references and object buttons')
+print('PASS: Python syntax, XML parse, manifest files, local IDs, ACL model references and object buttons; metadata deletion policies')
 print('Models:', ', '.join(sorted(models)))
 print('Odoo installation/integration tests: NOT RUN (runtime unavailable locally)')

@@ -31,7 +31,7 @@ class Campaign(models.Model):
     date_to = fields.Date(required=True, default=fields.Date.today)
     timezone = fields.Char(required=True, default=lambda self: self.env.user.tz or 'UTC', help='Inclusive dates are interpreted in this timezone.')
     category_source = fields.Selection([('report', 'Report Category (custom field)'), ('standard', 'Odoo Product Category')], required=True, default='report')
-    report_field_id = fields.Many2one('ir.model.fields', string='Report Category Field', default=lambda self: self._default_report_field(), domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)]")
+    report_field_id = fields.Many2one('ir.model.fields', ondelete='set null', string='Report Category Field', default=lambda self: self._default_report_field(), domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)]")
     report_category_ids = fields.Many2many('sansha.report.category', string='Report Categories')
     exclude_unclassified = fields.Boolean(default=True, help='Exclude customer accounts with a purchased product whose report category is blank. Prevents false negatives.')
     category_ids = fields.Many2many('product.category', string='Odoo Product Categories')

@@ -23,6 +23,7 @@ class ReportCategory(models.Model):
     _order = 'name'
 
     name = fields.Char(required=True, translate=True)
-    source_field_id = fields.Many2one('ir.model.fields', required=True, ondelete='restrict')
+    # Preserve historical category labels if the originating custom product field is removed.
+    source_field_id = fields.Many2one('ir.model.fields', ondelete='set null')
     key = fields.Char(required=True, index=True)
     _key_unique = models.Constraint('UNIQUE(source_field_id, key)', 'This report category already exists for the selected field.')
