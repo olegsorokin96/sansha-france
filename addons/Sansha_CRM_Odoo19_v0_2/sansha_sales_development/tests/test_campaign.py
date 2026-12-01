@@ -172,3 +172,50 @@ class TestCampaign(TransactionCase):
         campaign = self.campaign(date_to='2026-11-30')
         campaign.action_generate()
         self.assertTrue(campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001'))
+
+    def test_no_order_campaign_needs_no_category_or_report_field(self):
+        campaign = self.campaign(activity_scope='inactive', category_source='report', report_field_id=False,
+                                 report_category_ids=[Command.clear()], category_ids=[Command.clear()])
+        campaign.action_generate()
+        entry = campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001')
+        self.assertEqual(len(entry), 1)
+        self.assertFalse(entry.missing_category_ids)
+        self.assertFalse(entry.missing_report_category_ids)
+        self.assertNotIn('{categories}', entry.body)
+        self.assertIn('catalogue', entry.body)
+
+    def test_no_order_campaign_excludes_purchase_on_any_duplicate(self):
+        self.sale(self.p2, self.other)
+        campaign = self.campaign(activity_scope='inactive', category_ids=[Command.clear()], report_field_id=False)
+        campaign.action_generate()
+        self.assertFalse(campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001'))
+
+    def test_no_order_campaign_ignores_quotations(self):
+        self.sale(self.p2, self.other, confirmed=False)
+        campaign = self.campaign(activity_scope='inactive', category_ids=[Command.clear()], report_field_id=False)
+        campaign.action_generate()
+        self.assertTrue(campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001'))
+
+    def test_no_order_campaign_counts_even_empty_confirmed_order(self):
+        # Imported/legacy databases can contain confirmed orders without qualifying product lines.
+        order = self.env['sale.order'].create({'partner_id': self.p2.id, 'company_id': self.company.id})
+        order.write({'state': 'sale', 'date_order': '2026-06-15 12:00:00'})
+        campaign = self.campaign(activity_scope='inactive', category_ids=[Command.clear()], report_field_id=False)
+        campaign.action_generate()
+        self.assertFalse(campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001'))
+
+    def test_no_order_new_purchase_detection_is_category_independent(self):
+        campaign = self.campaign(activity_scope='inactive', category_ids=[Command.clear()], report_field_id=False)
+        campaign.action_generate()
+        entry = campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001')
+        from odoo import fields
+        self.sale(self.p2, self.other, dt=fields.Datetime.now())
+        campaign.action_check_purchases()
+        self.assertTrue(entry.purchase_detected)
+        self.assertTrue(entry.detected_order_id)
+
+    def test_no_order_templates_backfill_on_old_campaign(self):
+        campaign = self.campaign(activity_scope='inactive', category_ids=[Command.clear()], report_field_id=False)
+        campaign.template_ids.write({'inactive_subject': False, 'inactive_body': False})
+        campaign.action_generate()
+        self.assertTrue(all(t.inactive_subject and t.inactive_body for t in campaign.template_ids))

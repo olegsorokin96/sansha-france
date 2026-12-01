@@ -1,13 +1,13 @@
-# Sansha Sales Development — Odoo 19.0, first test release
+# Sansha CRM — Odoo 19.0, first test release
 
-Version: `19.0.1.0.1`. This is source code for a native Odoo add-on, not an installed service.
+Version: `19.0.1.1.0`. This is source code for a native Odoo add-on, not an installed service.
 
 ## Included
 
 - Campaigns using **any values of the configured Report Category product field**, or standard Odoo product categories with optional subcategories.
 - Custom Report Category field auto-detection by its English label; manual field selection if detection is ambiguous. Supports stored text, selection and many-to-one fields on product variants or templates. No guessed technical field name.
 - Customer grouping by **normalised reference code**: trim outer whitespace, uppercase; do not strip suffixes, hyphens or internal characters. Blank codes remain separate commercial accounts.
-- Positive confirmed Sales order lines from all same-code commercial customer records, including archived duplicate accounts. Contact/delivery orders roll up to their commercial account before same-code aggregation.
+- Category campaigns use positive confirmed Sales order lines from all same-code commercial customer records, including archived duplicate accounts. No-order campaigns check confirmed Sales Orders themselves, without requiring products or categories. Contact/delivery orders roll up to their commercial account before same-code aggregation.
 - W / S / C type rules, configurable additional prefixes and per-contact overrides. Unrecognised prefixes are retained unless a type filter excludes them.
 - Countries, salespeople, selected customers, dates and one selected Odoo company per campaign.
 - “Bought none of the categories” or “missing at least one”; active customers, no-order accounts, or both.
@@ -34,8 +34,8 @@ Version: `19.0.1.0.1`. This is source code for a native Odoo add-on, not an inst
 
 1. Copy `sansha_sales_development/` into a recognised custom add-ons directory in a **test branch** of the existing Odoo 19 repository. Keep the existing repository layout. Do not copy exports or client data into Git.
 2. Push that test branch and let Odoo.sh build. Use a staging database copied from the relevant company so existing custom Report Category fields and sales history are present.
-3. Enable developer mode, update the Apps list and install **Sansha Sales Development**.
-4. In developer-mode group settings, grant **Sales Development Manager** to the project owner and **Sales Development User** to the selected employees. The manager group implies standard Sales administrator access. The employee group implies standard Sales own-document access.
+3. Enable developer mode, update the Apps list and install **Sansha CRM**.
+4. In developer-mode group settings, grant **Sansha CRM Manager** to the project owner and **Sansha CRM User** to the selected employees. The manager group implies standard Sales administrator access. The employee group implies standard Sales own-document access.
 5. Use existing Le Havre 2–8 accounts. This module does not create accounts, passwords, employees or licences. Confirm each account's allowed companies.
 6. Go to **Sales Development → Category Campaigns → New**. Choose the company and date range. Start with a small customer subset.
 7. Under Report Category, verify the technical field behind the English label. Save the draft campaign and click **Load Report Categories**, then select category values.
@@ -90,3 +90,16 @@ Adapt the executable, database and add-ons paths to the actual Odoo.sh environme
 Fix the Odoo 19 registry setup failure: `source_field_id` targeting `ir.model.fields` can no longer use `ondelete=restrict`. Both metadata references now explicitly use `set null`; the catalog link is optional so historic category names remain if a source field is removed. Campaign generation still requires a valid source field and selection. Static validation now rejects forbidden deletion policies on links to `ir.model` and `ir.model.fields`.
 
 Replace the existing Python module files on the same staging branch, commit/push and wait for a rebuilt Odoo.sh process before retrying Activate. Uploading data through Import Module is not a substitute for replacing a Python add-on. If the previous install failed, retry Activate after the new code is loaded; if the module is already installed, use Upgrade. Do not edit the database schema manually.
+
+## Release 19.0.1.1.0 — Sansha CRM
+
+- Display name, application menu and custom roles renamed to **Sansha CRM**. Technical module name, database model names and XML IDs are unchanged, preserving existing campaigns and role memberships.
+- Original 400×224 Sansha logo supplied by the user is embedded as `static/description/icon.png`, unchanged, for the app icon and campaign header.
+- `Activity Scope = No purchases in period` requires **no category or Report Category field**. The category panel is hidden and the selection is independent of category filters. Existing nonempty category values are ignored in this mode.
+- No-order audiences use any confirmed Sales Order in the period, including an empty/zero-quantity confirmed order. Quotations, cancelled orders and standalone POS orders still do not count.
+- Separate general email fields per language: No-order Email Subject and No-order Email Draft. Default templates do not assume that the customer previously bought from Sansha. Existing empty general-template fields are filled on Find Customers. Already edited opportunity drafts are preserved; use Regenerate Draft when you want to apply the general template to an older entry.
+- Check New Purchases detects any new confirmed order for no-order campaigns. Category campaigns retain their category-specific checks.
+- Update the existing installed add-on, do not uninstall or create a second technical module. Push the code to the same staging branch, wait for the rebuild and use **Upgrade** in Apps if it has not already upgraded automatically. New template columns require the upgrade.
+- Source data and previously generated campaigns are retained. The failed draft campaign shown in the screenshot can be reused after upgrade by selecting No purchases in period and clicking Find Customers with empty categories.
+
+Local checks cover the general/no-category selection rules and all previous category rules. The Odoo integration suite includes empty categories, duplicate orders, quotation exclusion, zero-line confirmed orders, new-order detection and template backfill. These integration tests still require a real Odoo 19 test database; they were not run locally.

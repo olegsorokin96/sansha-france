@@ -17,9 +17,12 @@ TEMPLATES = {
 }
 
 
+NO_ORDER_TEMPLATES = {'en': ('Sansha — may we help with your next order?', 'Hello,\n\nWe would like to get in touch to ask whether you have any upcoming dancewear or dance shoe requirements. Would you like us to send our current catalogue and wholesale terms?\n\nWe can help you choose suitable products and prepare a quotation for your organisation. Please let us know what would be useful for you.\n\nBest regards,\nSansha'), 'es': ('Sansha — ¿podemos ayudarles con su próximo pedido?', 'Hola,\n\nNos gustaría ponernos en contacto con ustedes para conocer sus próximas necesidades de ropa y calzado de danza. ¿Les gustaría recibir nuestro catálogo actual y las condiciones para profesionales?\n\nPodemos ayudarles a seleccionar los productos adecuados y preparar un presupuesto para su organización. Quedamos a su disposición.\n\nUn cordial saludo,\nSansha'), 'de': ('Sansha — dürfen wir Sie bei Ihrer nächsten Bestellung unterstützen?', 'Guten Tag,\n\nwir möchten uns bei Ihnen nach Ihrem aktuellen Bedarf an Tanzbekleidung und Tanzschuhen erkundigen. Möchten Sie unseren aktuellen Katalog und unsere Konditionen für Geschäftskunden erhalten?\n\nGerne unterstützen wir Sie bei der Produktauswahl und erstellen ein Angebot für Ihre Organisation. Teilen Sie uns gerne mit, was Sie benötigen.\n\nMit freundlichen Grüßen\nSansha'), 'it': ('Sansha — possiamo aiutarvi con il vostro prossimo ordine?', 'Buongiorno,\n\nvorremmo contattarvi per conoscere le vostre prossime esigenze di abbigliamento e calzature da danza. Desiderate ricevere il nostro catalogo aggiornato e le condizioni per i clienti professionali?\n\nPossiamo aiutarvi a scegliere i prodotti adatti e preparare un preventivo per la vostra organizzazione. Restiamo a vostra disposizione.\n\nCordiali saluti,\nSansha'), 'fr': ('Sansha — pouvons-nous vous accompagner pour votre prochaine commande ?', 'Bonjour,\n\nNous souhaitons prendre contact avec vous pour connaître vos prochains besoins en vêtements et chaussures de danse. Souhaitez-vous recevoir notre catalogue actuel et nos conditions professionnelles ?\n\nNous pouvons vous aider à sélectionner les produits adaptés et vous préparer un devis. N’hésitez pas à nous faire part de vos besoins.\n\nBien cordialement,\nSansha')}
+
+
 class Campaign(models.Model):
     _name = 'sansha.crm.campaign'
-    _description = 'Category Development Campaign'
+    _description = 'Sansha CRM Campaign'
     _inherit = ['mail.thread', 'mail.activity.mixin']
     _order = 'create_date desc'
     _check_company_auto = True
@@ -44,7 +47,7 @@ class Campaign(models.Model):
     customer_ids = fields.Many2many('res.partner', string='Limit to Customers', groups='sansha_sales_development.group_manager', help='Empty means all eligible customer accounts. Uses commercial organisations, not delivery addresses.')
     include_unreferenced = fields.Boolean(default=False, help='Also include top-level contacts without a customer code or previous sales.')
     followup_days = fields.Integer(default=7)
-    template_ids = fields.One2many('sansha.crm.template', 'campaign_id', string='Email Templates', copy=True, default=lambda self: [Command.create({'language': k, 'subject': v[0], 'body': v[1]}) for k, v in TEMPLATES.items()])
+    template_ids = fields.One2many('sansha.crm.template', 'campaign_id', string='Email Templates', copy=True, default=lambda self: [Command.create({'language': k, 'subject': v[0], 'body': v[1], 'inactive_subject': NO_ORDER_TEMPLATES[k][0], 'inactive_body': NO_ORDER_TEMPLATES[k][1]}) for k, v in TEMPLATES.items()])
     opportunity_ids = fields.One2many('sansha.crm.opportunity', 'campaign_id', copy=False)
     opportunity_count = fields.Integer(compute='_compute_count')
     generated_at = fields.Datetime(readonly=True, copy=False)
@@ -69,9 +72,9 @@ class Campaign(models.Model):
                 raise ValidationError(_('Enter a valid timezone, for example Europe/Paris.'))
             if rec.followup_days < 0:
                 raise ValidationError(_('Follow-up days cannot be negative.'))
-            if rec.report_field_id and (rec.report_field_id.model not in ('product.product', 'product.template') or rec.report_field_id.ttype not in ('char', 'selection', 'many2one') or not rec.report_field_id.store):
+            if rec.activity_scope != 'inactive' and rec.report_field_id and (rec.report_field_id.model not in ('product.product', 'product.template') or rec.report_field_id.ttype not in ('char', 'selection', 'many2one') or not rec.report_field_id.store):
                 raise ValidationError(_('Choose a stored product text, selection or many-to-one field.'))
-            if rec.report_category_ids.filtered(lambda c: c.source_field_id != rec.report_field_id):
+            if rec.activity_scope != 'inactive' and rec.report_category_ids.filtered(lambda c: c.source_field_id != rec.report_field_id):
                 raise ValidationError(_('Selected report categories must belong to the configured product field.'))
 
     def _manager(self):
@@ -144,9 +147,23 @@ class Campaign(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': _('Report categories loaded'), 'message': _('%s category values added. Select the categories for this campaign.', len(discovered)), 'type': 'success', 'sticky': False}}
 
+    def _ensure_no_order_templates(self):
+        for campaign in self:
+            for template in campaign.template_ids:
+                subject, body = NO_ORDER_TEMPLATES.get(template.language, NO_ORDER_TEMPLATES['en'])
+                vals = {}
+                if not template.inactive_subject:
+                    vals['inactive_subject'] = subject
+                if not template.inactive_body:
+                    vals['inactive_body'] = body
+                if vals:
+                    template.write(vals)
+
     def _category_mapping(self):
         self.ensure_one()
         mapping = defaultdict(set)
+        if self.activity_scope == 'inactive':
+            return mapping
         if self.category_source == 'report':
             return {c.key: {c.id} for c in self.report_category_ids}
         Category = self.env['product.category']
@@ -165,6 +182,22 @@ class Campaign(models.Model):
         self.ensure_one()
         result = {p.id: {'has_sales': False, 'purchased': set(), 'last': False, 'unclassified': False} for p in partners}
         if not partners:
+            return result
+        if self.activity_scope == 'inactive':
+            domain = [('company_id', '=', self.company_id.id), ('state', 'in', ['sale', 'done']),
+                      ('date_order', '>=', start), ('date_order', '<', end),
+                      ('partner_id.commercial_partner_id', 'in', partners.ids)]
+            Order = self.env['sale.order'].with_company(self.company_id)
+            cursor = 0
+            while True:
+                batch = Order.search(domain + [('id', '>', cursor)], order='id', limit=2000)
+                if not batch:
+                    break
+                for order in batch:
+                    row = result[order.partner_id.commercial_partner_id.id]
+                    row['has_sales'] = True
+                    row['last'] = max(row['last'], order.date_order) if row['last'] else order.date_order
+                cursor = batch[-1].id
             return result
         category_map = self._category_mapping()
         domain = [('company_id', '=', self.company_id.id), ('state', 'in', ['sale', 'done']),
@@ -200,8 +233,10 @@ class Campaign(models.Model):
         # Repeated or concurrent clicks cannot duplicate customer/campaign pairs.
         # Database uniqueness is the final guard; the campaign lock serialises the generator.
         self.env.cr.execute('SELECT id FROM sansha_crm_campaign WHERE id = %s FOR UPDATE', [self.id])
-        if not self._selected_categories() or (self.category_source == 'report' and not self.report_field_id):
+        if self.activity_scope != 'inactive' and (not self._selected_categories() or (self.category_source == 'report' and not self.report_field_id)):
             raise UserError(_('Choose the category source and at least one matching category.'))
+        if self.activity_scope == 'inactive':
+            self._ensure_no_order_templates()
         start, end = period_bounds(self.date_from, self.date_to, self.timezone)
         partners = self._customers()
         existing = self.env['sansha.crm.opportunity'].search([('campaign_id', '=', self.id)])
@@ -223,13 +258,15 @@ class Campaign(models.Model):
             if not self.include_unreferenced and not data['has_sales'] and not any((p.ref or '').strip() or p.customer_rank > 0 for p in members):
                 continue
             eligible, missing = select_customer(self._selected_categories().ids, data['purchased'], data['has_sales'], self.selection_mode, self.activity_scope)
-            if self.category_source == 'report' and self.exclude_unclassified and data['unclassified']:
+            if self.activity_scope != 'inactive' and self.category_source == 'report' and self.exclude_unclassified and data['unclassified']:
                 eligible = False
             if not eligible:
                 continue
             eligible_ids.add(key)
             missing_field = 'missing_report_category_ids' if self.category_source == 'report' else 'missing_category_ids'
             values = {'member_partner_ids': [Command.set(members.ids)], missing_field: [Command.set(sorted(missing))], 'has_other_sales': data['has_sales'], 'last_purchase_at': data['last'], 'eligible': True}
+            if self.activity_scope == 'inactive':
+                values.update(missing_category_ids=[Command.clear()], missing_report_category_ids=[Command.clear()])
             if key in existing_by_key:
                 # Preserve status, dates, notes, employee and edited email draft.
                 existing_by_key[key].write(values)
@@ -238,8 +275,10 @@ class Campaign(models.Model):
         if vals_list:
             self.env['sansha.crm.opportunity'].create(vals_list)
         existing.filtered(lambda r: r.account_key not in eligible_ids).write({'eligible': False})
-        self.write({'state': 'running', 'generated_at': fields.Datetime.now(),
-                    'audience_note': _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s eligible. Positive confirmed order lines; no quotations, cancellations or down payments. Returns and POS are not included in this version. Accounts with unclassified purchased products: %(unknown)s.', checked=len(groups), eligible=len(eligible_ids), unknown=sum(bool(d['unclassified']) for d in results.values()))})
+        audience_note = _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s eligible. Positive confirmed order lines; no quotations, cancellations or down payments. Returns and POS are not included in this version. Accounts with unclassified purchased products: %(unknown)s.', checked=len(groups), eligible=len(eligible_ids), unknown=sum(bool(d['unclassified']) for d in results.values()))
+        if self.activity_scope == 'inactive':
+            audience_note = _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s had no confirmed Sales Orders in the selected period. Categories are not used. Quotations, cancelled orders and POS are not included.', checked=len(groups), eligible=len(eligible_ids))
+        self.write({'state': 'running', 'generated_at': fields.Datetime.now(), 'audience_note': audience_note})
         self.opportunity_ids._sync_activity()
         self.message_post(body=_('Audience calculated. Eligible customer accounts: %s', len(eligible_ids)), subtype_xmlid='mail.mt_note')
         return self.action_opportunities()
@@ -275,4 +314,15 @@ class CampaignTemplate(models.Model):
     language = fields.Selection(LANGUAGES, required=True)
     subject = fields.Char(required=True)
     body = fields.Text(required=True, help='Use {categories} and {customer}. No expressions or code are evaluated.')
+    inactive_subject = fields.Char(string='No-order Email Subject')
+    inactive_body = fields.Text(string='No-order Email Draft', help='General outreach for customers without confirmed orders. Optional placeholder: {customer}.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            subject, body = NO_ORDER_TEMPLATES.get(vals.get('language'), NO_ORDER_TEMPLATES['en'])
+            vals.setdefault('inactive_subject', subject)
+            vals.setdefault('inactive_body', body)
+        return super().create(vals_list)
+
     _language_unique = models.Constraint('UNIQUE(campaign_id, language)', 'Only one template per language and campaign is allowed.')

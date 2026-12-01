@@ -1,9 +1,10 @@
 # Validation report
 
-Release: 19.0.1.0.1
+Release: 19.0.1.1.0
 
-Local pure-rule tests: 30 passed.
+Local pure-rule tests: 36 passed.
 Static package checks: passed.
+Logo: byte-for-byte identical to the supplied 400x224 PNG.
 Odoo/PostgreSQL installation and the integration suite: NOT RUN.
 No live database was modified.
 
@@ -18,6 +19,12 @@ test_manual_override (test_core.CodeTests) ... ok
 test_trim_and_case (test_core.CodeTests) ... ok
 test_type_prefixes (test_core.CodeTests) ... ok
 test_unclassified_duplicate_preserves_warning (test_core.CodeTests) ... ok
+test_any_order_excludes_without_category (test_core.NoOrderAudienceTests) ... ok
+test_category_modes_still_require_category (test_core.NoOrderAudienceTests) ... ok
+test_duplicate_order_excludes_entire_code (test_core.NoOrderAudienceTests) ... ok
+test_no_category_required (test_core.NoOrderAudienceTests) ... ok
+test_no_order_templates_are_general (test_core.NoOrderAudienceTests) ... ok
+test_old_category_selection_is_ignored (test_core.NoOrderAudienceTests) ... ok
 test_bad_date_order (test_core.PeriodAndLanguageTests) ... ok
 test_country_precedes_default_english (test_core.PeriodAndLanguageTests) ... ok
 test_main_languages (test_core.PeriodAndLanguageTests) ... ok
@@ -42,7 +49,7 @@ test_selected_category_purchase_excludes (test_core.SelectionTests) ... ok
 test_unknown_mode_is_error (test_core.SelectionTests) ... ok
 
 ----------------------------------------------------------------------
-Ran 30 tests in 0.001s
+Ran 36 tests in 0.005s
 
 OK
 ```

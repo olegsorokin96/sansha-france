@@ -27,11 +27,14 @@ def period_bounds(date_from, date_to, tz='UTC'):
 
 def select_customer(selected, purchased, has_sales, mode='none', activity='active'):
     selected, purchased = set(selected), set(purchased)
+    if mode not in ('none', 'missing') or activity not in ('active', 'inactive', 'all'):
+        raise ValueError('Unknown audience rule.')
+    # No-order audiences are independent of every product category setting.
+    if activity == 'inactive':
+        return not has_sales, set()
     if not selected:
         raise ValueError('Select at least one product category.')
     missing = selected - purchased
-    if mode not in ('none', 'missing') or activity not in ('active', 'inactive', 'all'):
-        raise ValueError('Unknown audience rule.')
     if activity == 'active' and not has_sales:
         return False, missing
     if activity == 'inactive' and has_sales:

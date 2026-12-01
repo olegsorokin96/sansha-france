@@ -4,20 +4,22 @@
   </field></record>
   <record id="view_campaign_form" model="ir.ui.view"><field name="name">sansha.crm.campaign.form</field><field name="model">sansha.crm.campaign</field><field name="arch" type="xml">
     <form><header>
-      <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="category_source != 'report'"/>
+      <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="activity_scope == 'inactive' or category_source != 'report'"/>
       <button name="action_generate" type="object" string="Find Customers" class="oe_highlight" groups="sansha_sales_development.group_manager" invisible="state == 'closed'"/>
       <button name="action_check_purchases" type="object" string="Check New Purchases" groups="sansha_sales_development.group_manager" invisible="not generated_at"/>
       <button name="action_close" type="object" string="Close Campaign" groups="sansha_sales_development.group_manager" confirm="Close this campaign and remove its pending module activities?" invisible="state == 'closed'"/>
       <field name="state" widget="statusbar"/>
     </header><sheet>
       <div class="oe_button_box" name="button_box"><button name="action_opportunities" type="object" class="oe_stat_button" icon="fa-users"><field name="opportunity_count" widget="statinfo" string="Customer Follow-ups"/></button></div>
+      <div class="d-flex align-items-center mb-3"><img src="/sansha_sales_development/static/description/icon.png" alt="Sansha" style="width:180px;height:auto;max-height:100px;object-fit:contain;"/><span class="ms-3 fs-3">Sansha CRM</span></div>
       <div class="oe_title"><h1><field name="name" placeholder="Category campaign — December"/></h1></div>
       <div class="alert alert-info" role="alert">Campaigns use existing Odoo orders and products. No emails are sent automatically. Duplicate customer references are analysed as one customer code within the selected company.</div>
-      <group><group string="Category Selection">
+      <div class="alert alert-info" role="alert" invisible="activity_scope != 'inactive'">No-order campaign: no category or report-field selection is required. Customers are selected only when none of their same-code source accounts has a confirmed Sales Order in the period. Email drafts use the general no-order template.</div>
+      <group><group string="Category Selection" invisible="activity_scope == 'inactive'">
         <field name="category_source" readonly="generated_at"/>
-        <field name="report_field_id" invisible="category_source != 'report'" readonly="generated_at"/>
-        <field name="report_category_ids" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="category_source != 'report'" readonly="generated_at" options="{'no_create': True}"/>
-        <field name="exclude_unclassified" invisible="category_source != 'report'" readonly="generated_at"/>
+        <field name="report_field_id" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at"/>
+        <field name="report_category_ids" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" options="{'no_create': True}"/>
+        <field name="exclude_unclassified" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at"/>
         <field name="category_ids" widget="many2many_tags" invisible="category_source != 'standard'" readonly="generated_at"/>
         <field name="include_children" invisible="category_source != 'standard'" readonly="generated_at"/>
         <field name="selection_mode" readonly="generated_at"/>
@@ -36,12 +38,12 @@
           <field name="include_unreferenced" readonly="generated_at"/>
         </group><field name="audience_note" nolabel="1"/><group><field name="generated_at"/><field name="last_refresh_at"/></group></page>
         <page string="Email Templates"><div class="alert alert-info" role="alert">Edit the approved proposal in each language. Available placeholders: {categories} and {customer}. Category labels use the selected report field or Odoo category translations. Review these labels before outreach.</div>
-          <field name="template_ids"><list editable="bottom"><field name="language"/><field name="subject"/></list><form><group><field name="language"/><field name="subject"/></group><field name="body"/></form></field>
+          <field name="template_ids"><list editable="bottom"><field name="language"/><field name="subject" string="Category Email Subject" optional="show"/><field name="inactive_subject" optional="show"/></list><form><field name="language"/><group string="Category Campaign"><field name="subject"/></group><field name="body"/><group string="No Purchases in Period"><field name="inactive_subject"/></group><field name="inactive_body"/></form></field>
         </page>
         <page string="Customer Follow-ups"><field name="opportunity_ids" readonly="1"><list create="false" delete="false"><field name="partner_id"/><field name="reference"/><field name="user_id"/><field name="owner_conflict"/><field name="stage"/><field name="eligible"/><field name="purchase_detected"/></list></field></page>
         <page string="Manager Notes"><field name="manager_note" nolabel="1"/></page>
       </notebook>
     </sheet><chatter/></form>
   </field></record>
-  <record id="action_campaigns" model="ir.actions.act_window"><field name="name">Category Campaigns</field><field name="res_model">sansha.crm.campaign</field><field name="view_mode">list,form</field></record>
+  <record id="action_campaigns" model="ir.actions.act_window"><field name="name">Campaigns</field><field name="res_model">sansha.crm.campaign</field><field name="view_mode">list,form</field></record>
 </odoo>

@@ -17,7 +17,7 @@ class Assignment(models.TransientModel):
         if not self.confirmed or not self.opportunity_ids:
             raise UserError(_('Select customers and confirm the ownership change.'))
         if self.user_id and not self.user_id.has_group('sansha_sales_development.group_user'):
-            raise UserError(_('Grant the employee the Sales Development User role first.'))
+            raise UserError(_('Grant the employee the Sansha CRM User role first.'))
         if self.user_id and any(c not in self.user_id.company_ids for c in self.opportunity_ids.company_id):
             raise UserError(_('The employee must have access to every selected company.'))
         (self.opportunity_ids.member_partner_ids | self.opportunity_ids.partner_id).write({'user_id': self.user_id.id or False})

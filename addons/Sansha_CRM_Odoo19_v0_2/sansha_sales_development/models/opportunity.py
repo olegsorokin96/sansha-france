@@ -7,7 +7,7 @@ from markupsafe import Markup
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from ..core import language_for
-from .campaign import LANGUAGES
+from .campaign import LANGUAGES, NO_ORDER_TEMPLATES
 from .report_category import report_value
 
 MANAGER = 'sansha_sales_development.group_manager'
@@ -136,7 +136,11 @@ class Opportunity(models.Model):
             if lang:
                 cats = cats.with_context(lang=lang.code)
             replacements = {'{categories}': ', '.join(cats.mapped('name')), '{customer}': rec.partner_id.name or ''}
-            subject, body = template.subject, template.body
+            if rec.campaign_id.activity_scope == 'inactive':
+                defaults = NO_ORDER_TEMPLATES.get(rec.language, NO_ORDER_TEMPLATES['en'])
+                subject, body = template.inactive_subject or defaults[0], template.inactive_body or defaults[1]
+            else:
+                subject, body = template.subject, template.body
             for key, value in replacements.items():
                 subject, body = subject.replace(key, value), body.replace(key, value)
             rec.write({'subject': subject, 'body': body})
@@ -178,9 +182,11 @@ class Opportunity(models.Model):
         if not self.env.user.has_group(MANAGER):
             raise AccessError(_('Only a manager can check purchases.'))
         for rec in self:
-            cats = rec.missing_category_ids
-            domain = [('id', 'child_of', cats.ids)] if rec.campaign_id.include_children else [('id', 'in', cats.ids)]
-            category_ids = self.env['product.category'].search(domain).ids
+            category_ids = []
+            if rec.campaign_id.activity_scope != 'inactive':
+                cats = rec.missing_category_ids
+                domain = [('id', 'child_of', cats.ids)] if rec.campaign_id.include_children else [('id', 'in', cats.ids)]
+                category_ids = self.env['product.category'].search(domain).ids
             line_domain = [
                 ('company_id', '=', rec.company_id.id), ('state', 'in', ['sale', 'done']),
                 ('order_id.partner_id.commercial_partner_id', 'in', (rec.member_partner_ids or rec.partner_id).ids),
@@ -189,7 +195,15 @@ class Opportunity(models.Model):
                 ('display_type', '=', False), ('is_downpayment', '=', False),
             ]
             Line = self.env['sale.order.line']
-            if rec.campaign_id.category_source == 'report':
+            order = self.env['sale.order']
+            if rec.campaign_id.activity_scope == 'inactive':
+                order = self.env['sale.order'].search([
+                    ('company_id', '=', rec.company_id.id), ('state', 'in', ['sale', 'done']),
+                    ('partner_id.commercial_partner_id', 'in', (rec.member_partner_ids or rec.partner_id).ids),
+                    ('date_order', '>=', rec.create_date.replace(microsecond=0)), ('date_order', '<=', fields.Datetime.now()),
+                ], order='date_order desc, id desc', limit=1)
+                line = Line.browse()
+            elif rec.campaign_id.category_source == 'report':
                 keys = set(rec.missing_report_category_ids.mapped('key'))
                 line = Line.browse()
                 cursor = 0
@@ -203,12 +217,13 @@ class Opportunity(models.Model):
                     cursor = batch[-1].id
             else:
                 line = Line.search(line_domain + [('product_id.categ_id', 'in', category_ids)], order='id desc', limit=1)
+            order = order or line.order_id
             vals = {'purchase_checked_at': fields.Datetime.now()}
-            if line:
-                vals.update(purchase_detected=True, detected_order_id=line.order_id.id)
+            if order:
+                vals.update(purchase_detected=True, detected_order_id=order.id)
             rec.write(vals)
-            if line:
-                rec.message_post(body=_('New confirmed order found: %s. This does not establish campaign attribution. Review any remaining missing categories.', line.order_id.name), subtype_xmlid='mail.mt_note')
+            if order:
+                rec.message_post(body=_('New confirmed order found: %s. This does not establish campaign attribution. Review the customer before any further outreach.', order.name), subtype_xmlid='mail.mt_note')
         return True
 
     def action_assign(self):

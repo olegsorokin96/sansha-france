@@ -1,6 +1,6 @@
 {
-    'name': 'Sansha Sales Development',
-    'version': '19.0.1.0.1',
+    'name': 'Sansha CRM',
+    'version': '19.0.1.1.0',
     'summary': 'Category campaigns, customer ownership and employee follow-up',
     'category': 'Sales/CRM',
     'author': 'Sansha',

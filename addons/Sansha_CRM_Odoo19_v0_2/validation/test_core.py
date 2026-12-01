@@ -132,3 +132,34 @@ class ReportCategoryTests(unittest.TestCase):
 
     def test_blank_not_a_category(self):
         self.assertEqual(core.normalise_report_text('   '), (None, None))
+
+class NoOrderAudienceTests(unittest.TestCase):
+    def test_no_category_required(self):
+        self.assertEqual(core.select_customer(set(), set(), False, activity='inactive'), (True, set()))
+
+    def test_any_order_excludes_without_category(self):
+        self.assertEqual(core.select_customer(set(), set(), True, activity='inactive'), (False, set()))
+
+    def test_old_category_selection_is_ignored(self):
+        self.assertEqual(core.select_customer({1, 2}, set(), False, 'missing', 'inactive'), (True, set()))
+
+    def test_duplicate_order_excludes_entire_code(self):
+        row = core.merge_sales([{'has_sales': False, 'purchased': set(), 'last': False},
+                                {'has_sales': True, 'purchased': {99}, 'last': datetime(2026, 9, 1)}])
+        self.assertFalse(core.select_customer(set(), set(), row['has_sales'], activity='inactive')[0])
+
+    def test_category_modes_still_require_category(self):
+        for activity in ('active', 'all'):
+            with self.assertRaises(ValueError):
+                core.select_customer(set(), set(), False, activity=activity)
+
+    def test_no_order_templates_are_general(self):
+        import ast
+        tree = ast.parse((ROOT / 'odoo_addons/sansha_sales_development/models/campaign.py').read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'NO_ORDER_TEMPLATES' for t in n.targets))
+        templates = ast.literal_eval(node.value)
+        self.assertEqual(set(templates), {'en', 'es', 'de', 'it', 'fr'})
+        for subject, body in templates.values():
+            self.assertTrue(subject and body)
+            self.assertNotIn('{categories}', subject + body)
+            self.assertNotIn('tights', subject + body)
