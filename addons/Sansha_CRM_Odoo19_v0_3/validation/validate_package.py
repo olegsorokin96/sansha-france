@@ -5,7 +5,9 @@ import pathlib
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-MOD = ROOT / 'odoo_addons' / 'sansha_sales_development'
+MOD = ROOT / 'sansha_sales_development'
+if not MOD.exists():
+    MOD = ROOT / 'odoo_addons' / 'sansha_sales_development'
 manifest = ast.literal_eval((MOD / '__manifest__.py').read_text())
 ids = set()
 models = set()

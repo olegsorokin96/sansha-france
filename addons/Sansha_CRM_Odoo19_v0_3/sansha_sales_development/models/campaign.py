@@ -286,8 +286,20 @@ class Campaign(models.Model):
     def action_opportunities(self):
         self.ensure_one()
         action = self.env['ir.actions.actions']._for_xml_id('sansha_sales_development.action_opportunities')
-        action.update(domain=[('campaign_id', '=', self.id)], context={'default_campaign_id': self.id, 'search_default_eligible': 1})
+        action.update(domain=[('campaign_id', '=', self.id)], context={'default_campaign_id': self.id, 'search_default_eligible': int(self.state != 'closed')})
         return action
+
+    def unlink(self):
+        self._manager()
+        self.check_access('unlink')
+        # ORM cleanup is intentional: source contacts and orders are not unlinked.
+        followups = self.env['sansha.crm.opportunity'].search([('campaign_id', 'in', self.ids)])
+        followups.unlink()
+        return super().unlink()
+
+    def action_delete(self):
+        self.unlink()
+        return self.env['ir.actions.actions']._for_xml_id('sansha_sales_development.action_campaigns')
 
     def action_close(self):
         self._manager()

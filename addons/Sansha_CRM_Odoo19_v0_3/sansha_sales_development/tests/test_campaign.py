@@ -219,3 +219,49 @@ class TestCampaign(TransactionCase):
         campaign.template_ids.write({'inactive_subject': False, 'inactive_body': False})
         campaign.action_generate()
         self.assertTrue(all(t.inactive_subject and t.inactive_body for t in campaign.template_ids))
+
+    def test_manager_delete_campaign_cleans_followups_only(self):
+        order = self.sale(self.p1, self.other)
+        campaign = self.campaign()
+        campaign.action_generate()
+        entries = campaign.opportunity_ids
+        activities = entries.activity_ids
+        attachment = self.env['ir.attachment'].create({
+            'name': 'draft.eml', 'type': 'binary', 'datas': 'dGVzdA==',
+            'res_model': entries._name, 'res_id': entries[0].id})
+        campaign.unlink()
+        self.assertFalse(campaign.exists())
+        self.assertFalse(entries.exists())
+        self.assertFalse(activities.exists())
+        self.assertFalse(attachment.exists())
+        self.assertTrue(order.exists())
+        self.assertTrue(self.p1.exists())
+        self.assertTrue(self.p2.exists())
+
+    def test_employee_cannot_delete_campaign_or_followup(self):
+        campaign = self.campaign()
+        campaign.action_generate()
+        entry = campaign.opportunity_ids.filtered(lambda r: r.user_id == self.employee)[:1]
+        self.assertTrue(entry)
+        with self.assertRaises(AccessError):
+            campaign.with_user(self.employee).unlink()
+        with self.assertRaises(AccessError):
+            entry.with_user(self.employee).unlink()
+
+    def test_manager_can_delete_individual_followup(self):
+        campaign = self.campaign()
+        campaign.action_generate()
+        entry = campaign.opportunity_ids[:1]
+        partner = entry.partner_id
+        entry.unlink()
+        self.assertFalse(entry.exists())
+        self.assertTrue(campaign.exists())
+        self.assertTrue(partner.exists())
+
+    def test_closed_campaign_keeps_history_accessible(self):
+        campaign = self.campaign()
+        campaign.action_generate()
+        entries = campaign.opportunity_ids
+        campaign.action_close()
+        self.assertTrue(entries.exists())
+        self.assertEqual(campaign.action_opportunities()['context']['search_default_eligible'], 0)

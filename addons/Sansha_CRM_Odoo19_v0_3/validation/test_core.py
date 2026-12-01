@@ -5,7 +5,10 @@ import unittest
 from datetime import date, datetime
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('sd_core', ROOT / 'odoo_addons/sansha_sales_development/core.py')
+MOD = ROOT / 'sansha_sales_development'
+if not MOD.exists():
+    MOD = ROOT / 'odoo_addons/sansha_sales_development'
+spec = importlib.util.spec_from_file_location('sd_core', MOD / 'core.py')
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
 
@@ -155,7 +158,7 @@ class NoOrderAudienceTests(unittest.TestCase):
 
     def test_no_order_templates_are_general(self):
         import ast
-        tree = ast.parse((ROOT / 'odoo_addons/sansha_sales_development/models/campaign.py').read_text())
+        tree = ast.parse((MOD / 'models/campaign.py').read_text())
         node = next(n for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'NO_ORDER_TEMPLATES' for t in n.targets))
         templates = ast.literal_eval(node.value)
         self.assertEqual(set(templates), {'en', 'es', 'de', 'it', 'fr'})
