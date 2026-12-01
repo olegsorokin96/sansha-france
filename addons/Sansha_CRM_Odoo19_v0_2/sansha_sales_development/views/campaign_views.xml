@@ -3,11 +3,12 @@
     <list><field name="name"/><field name="company_id" groups="base.group_multi_company"/><field name="category_source"/><field name="date_from"/><field name="date_to"/><field name="activity_scope"/><field name="state" widget="badge"/><field name="opportunity_count"/></list>
   </field></record>
   <record id="view_campaign_form" model="ir.ui.view"><field name="name">sansha.crm.campaign.form</field><field name="model">sansha.crm.campaign</field><field name="arch" type="xml">
-    <form><header>
+    <form delete="true"><header>
       <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="activity_scope == 'inactive' or category_source != 'report'"/>
       <button name="action_generate" type="object" string="Find Customers" class="oe_highlight" groups="sansha_sales_development.group_manager" invisible="state == 'closed'"/>
       <button name="action_check_purchases" type="object" string="Check New Purchases" groups="sansha_sales_development.group_manager" invisible="not generated_at"/>
       <button name="action_close" type="object" string="Close Campaign" groups="sansha_sales_development.group_manager" confirm="Close this campaign and remove its pending module activities?" invisible="state == 'closed'"/>
+      <button name="action_delete" type="object" string="Delete Campaign" groups="sansha_sales_development.group_manager" confirm="Permanently delete this campaign, all its follow-up entries, their activities and saved email drafts? Source customers and orders will not be deleted."/>
       <field name="state" widget="statusbar"/>
     </header><sheet>
       <div class="oe_button_box" name="button_box"><button name="action_opportunities" type="object" class="oe_stat_button" icon="fa-users"><field name="opportunity_count" widget="statinfo" string="Customer Follow-ups"/></button></div>
@@ -45,5 +46,12 @@
       </notebook>
     </sheet><chatter/></form>
   </field></record>
-  <record id="action_campaigns" model="ir.actions.act_window"><field name="name">Campaigns</field><field name="res_model">sansha.crm.campaign</field><field name="view_mode">list,form</field></record>
+  <record id="view_campaign_search" model="ir.ui.view"><field name="name">sansha.crm.campaign.search</field><field name="model">sansha.crm.campaign</field><field name="arch" type="xml"><search>
+    <field name="name"/><field name="state"/>
+    <filter name="open_campaigns" string="Open Campaigns" domain="[('state', '!=', 'closed')]"/>
+    <separator/>
+    <filter name="closed_campaigns" string="Closed Campaigns" domain="[('state', '=', 'closed')]"/>
+    <separator/><filter name="group_state" string="State" context="{'group_by': 'state'}"/>
+  </search></field></record>
+  <record id="action_campaigns" model="ir.actions.act_window"><field name="name">Campaigns</field><field name="res_model">sansha.crm.campaign</field><field name="view_mode">list,form</field><field name="search_view_id" ref="view_campaign_search"/><field name="context">{'search_default_open_campaigns': 1}</field></record>
 </odoo>

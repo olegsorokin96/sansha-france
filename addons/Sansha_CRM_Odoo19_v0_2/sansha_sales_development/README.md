@@ -1,6 +1,6 @@
 # Sansha CRM — Odoo 19.0, first test release
 
-Version: `19.0.1.1.0`. This is source code for a native Odoo add-on, not an installed service.
+Version: `19.0.1.2.0`. This is source code for a native Odoo add-on, not an installed service.
 
 ## Included
 
@@ -103,3 +103,15 @@ Replace the existing Python module files on the same staging branch, commit/push
 - Source data and previously generated campaigns are retained. The failed draft campaign shown in the screenshot can be reused after upgrade by selecting No purchases in period and clicking Find Customers with empty categories.
 
 Local checks cover the general/no-category selection rules and all previous category rules. The Odoo integration suite includes empty categories, duplicate orders, quotation exclusion, zero-line confirmed orders, new-order detection and template backfill. These integration tests still require a real Odoo 19 test database; they were not run locally.
+
+## Release 19.0.1.2.0 — campaign cleanup and square icon
+
+Managers can delete any campaign through **Delete Campaign** on its form or **Actions → Delete** in the campaign list. A confirmation is shown. Deleting a campaign permanently removes its follow-up entries and their activities, attachments and communication history through the normal Odoo ORM lifecycle. Source partners, sales orders, invoices and customer-card activities are not deleted. Employees retain no delete permission.
+
+Managers can also delete individual follow-up entries. A later Find Customers run can recreate an individually deleted entry if the customer still meets the audience rules. Use Not suitable for a lasting result within a campaign instead of deleting a follow-up that should remain documented.
+
+Closed campaigns and their follow-ups are hidden by the removable **Open Campaigns** default filter. Remove that filter to inspect historical campaigns; select **Closed Campaigns** if needed. Opening the follow-ups directly from a closed campaign still allows reviewing its history. Closing preserves history; deletion removes it.
+
+The application menu uses a square SVG canvas with 8px padding and an embedded, unchanged copy of the supplied Sansha PNG. This avoids the centre cropping that occurred when the rectangular wordmark was used as a square icon. The wide campaign-header logo remains unchanged.
+
+Upgrade the existing add-on on staging. No records are deleted automatically by this upgrade.

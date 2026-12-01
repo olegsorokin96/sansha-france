@@ -226,6 +226,17 @@ class Opportunity(models.Model):
                 rec.message_post(body=_('New confirmed order found: %s. This does not establish campaign attribution. Review the customer before any further outreach.', order.name), subtype_xmlid='mail.mt_note')
         return True
 
+    def unlink(self):
+        if not self.env.user.has_group(MANAGER):
+            raise AccessError(_('Only a Sansha CRM manager can delete customer follow-ups.'))
+        self.check_access('unlink')
+        # Only activities and attachments on these follow-up entries are removed.
+        self.activity_ids.unlink()
+        self.env['ir.attachment'].search([
+            ('res_model', '=', self._name), ('res_id', 'in', self.ids),
+        ]).unlink()
+        return super().unlink()
+
     def action_assign(self):
         if not self.env.user.has_group(MANAGER):
             raise AccessError(_('Only a manager can assign customers.'))

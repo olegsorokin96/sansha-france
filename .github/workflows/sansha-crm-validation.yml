@@ -1,0 +1,37 @@
+name: Sansha CRM validation
+on:
+  pull_request:
+    branches: [stage]
+    paths:
+      - 'addons/Sansha_CRM_Odoo19_v0_2/**'
+      - '.github/workflows/sansha-crm-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Core and regression tests
+        run: python -m unittest discover -s addons/Sansha_CRM_Odoo19_v0_2/validation -v
+      - name: Validate addon package
+        run: python addons/Sansha_CRM_Odoo19_v0_2/validation/validate_package.py
+      - name: Package addon
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('addons/Sansha_CRM_Odoo19_v0_2')
+          with ZipFile('Sansha_CRM_Odoo19_v0_3.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file() and '__pycache__' not in path.parts and path.suffix != '.pyc':
+                      archive.write(path, path.relative_to(root))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sansha_CRM_Odoo19_v0_3
+          path: Sansha_CRM_Odoo19_v0_3.zip
