@@ -1,0 +1,33 @@
+# Sansha Inventory Planner — Odoo 19 — v1.0
+
+Standalone European purchasing and stock analysis app. No CRM or Manufacturing dependency.
+
+## Install on Odoo.sh
+1. Extract the archive and commit `sansha_inventory_planner` into the repository addons directory.
+2. Deploy to a staging branch first. Update Apps List, search Sansha Inventory Planner and install.
+3. In Settings > Users assign the group **Sansha Inventory Planner** to the planning team (developer mode if needed). The group implies Inventory User access.
+4. Open Sansha Planner > Inventory Plans > New. Choose warehouse, historical dates and horizon. Click Calculate Plan.
+
+Company logo is read from the selected company's Odoo settings. The app displays it with the English subtitle Inventory Planner. The launcher icon is a neutral SP monogram, not a reconstruction of the Sansha logo.
+
+## Horizons
+30 / 60 / 90 days; 3 / 6 / 9 calendar months; 1 year; arbitrary positive day count; arbitrary future end date. Historical date range is independent. Horizon starts today; end date is exclusive. Results are saved snapshots. Parameter changes mark them Draft until recalculated.
+
+## Sales and stocks
+Completed customer deliveries less completed customer returns; actual movement date; all stock units converted to product UoM. POS customer deliveries count too; quotations and unfulfilled orders do not count as historical sales. Historical source is stock movements, not revenue or order creation dates. This avoids counting multi-step internal movements twice. All confirmed boundary outgoing (not just sales) affect future stock. No stock history correction, seasonality or promotion uplift in v1.
+
+- On Hand: balance = current on hand - expected demand.
+- On Hand + Incoming: balance = on hand + dated incoming - expected demand.
+- Forecasted: balance = on hand + dated incoming - max(expected demand, confirmed outgoing).
+- To order = positive shortage rounded up to stock UoM precision.
+- Projected excess = positive closing balance, not a statement that all units should be liquidated.
+
+Forecasted mode assumes outgoing customer demand is already part of extrapolated demand. It is an aggregate approximation; a dated demand consumption engine is outside v1. Open overdue moves are included. A late incoming shipment can leave a shortage earlier in the horizon even when closing stock is sufficient. Reservations are not subtracted a second time. No lead time, MOQ or packing multiple optimization yet. No-sales items with stock are flagged for review; do not infer missing demand automatically.
+
+Discount suggestions require positive projected excess and no purchase need. Editable on-hand cover thresholds default to 180/270/365 days for 20/30/50%. With no positive net sales, default is Review only. Suggestions do not publish or change prices. Estimated costs use product standard_price in company currency, not landed supplier RFQ cost.
+
+## Access and boundaries
+Each plan is for one company and warehouse. Global company record rules apply to plans and lines. No sudo is used. Team members with group access can edit/delete plans in their allowed companies. Does not create purchases, transfer stock or change prices. Existing Odoo data remains unchanged.
+
+## Verification
+Python syntax, XML parsing, manifest/security reference checks and standalone calculation cases can be run without Odoo. Odoo transaction tests are included for a staging installation with `--test-enable --test-tags /sansha_inventory_planner`. No live Odoo installation was available during packaging: actual installation and UI behaviour still require staging validation.

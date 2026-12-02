@@ -1,0 +1,16 @@
+<odoo>
+  <record id="group_inventory_planner" model="res.groups">
+    <field name="name">Sansha Inventory Planner</field>
+    <field name="implied_ids" eval="[(4, ref('stock.group_stock_user'))]"/>
+  </record>
+  <record id="plan_company_rule" model="ir.rule">
+    <field name="name">Inventory plans: allowed companies</field>
+    <field name="model_id" ref="model_sansha_inventory_plan"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="line_company_rule" model="ir.rule">
+    <field name="name">Inventory results: allowed companies</field>
+    <field name="model_id" ref="model_sansha_inventory_plan_line"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+</odoo>
