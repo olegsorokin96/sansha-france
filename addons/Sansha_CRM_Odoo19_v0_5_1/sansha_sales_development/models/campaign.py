@@ -33,9 +33,9 @@ class Campaign(models.Model):
     date_from = fields.Date(required=True, default=lambda self: date(fields.Date.today().year, 1, 1))
     date_to = fields.Date(required=True, default=fields.Date.today)
     timezone = fields.Char(required=True, default=lambda self: self.env.user.tz or 'UTC', help='Inclusive dates are interpreted in this timezone.')
-    category_source = fields.Selection([('report', 'Report Category (custom field)'), ('standard', 'Odoo Product Category')], required=True, default='report')
-    report_field_id = fields.Many2one('ir.model.fields', ondelete='set null', string='Report Category Field', default=lambda self: self._default_report_field(), domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)]")
-    report_category_ids = fields.Many2many('sansha.report.category', string='Report Categories')
+    category_source = fields.Selection([('report', 'Product Classification (custom field)'), ('standard', 'Odoo Product Category')], required=True, default='report')
+    report_field_id = fields.Many2one('ir.model.fields', ondelete='set null', string='Product Classification Field', default=lambda self: self._default_report_field(), domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)]")
+    report_category_ids = fields.Many2many('sansha.report.category', string='Classification Values')
     exclude_unclassified = fields.Boolean(default=True, help='Exclude customer accounts with a purchased product whose report category is blank. Prevents false negatives.')
     category_ids = fields.Many2many('product.category', string='Odoo Product Categories')
     include_children = fields.Boolean(default=True, string='Include Subcategories')
@@ -75,7 +75,7 @@ class Campaign(models.Model):
             if rec.activity_scope != 'inactive' and rec.report_field_id and (rec.report_field_id.model not in ('product.product', 'product.template') or rec.report_field_id.ttype not in ('char', 'selection', 'many2one') or not rec.report_field_id.store):
                 raise ValidationError(_('Choose a stored product text, selection or many-to-one field.'))
             if rec.activity_scope != 'inactive' and rec.report_category_ids.filtered(lambda c: c.source_field_id != rec.report_field_id):
-                raise ValidationError(_('Selected report categories must belong to the configured product field.'))
+                raise ValidationError(_('Selected classification values must belong to the configured product field.'))
 
     def _manager(self):
         if not self.env.user.has_group('sansha_sales_development.group_manager'):
@@ -85,7 +85,14 @@ class Campaign(models.Model):
         locked = {'company_id', 'date_from', 'date_to', 'timezone', 'category_ids', 'include_children', 'selection_mode', 'activity_scope', 'customer_type_ids', 'country_ids', 'salesperson_ids', 'customer_ids', 'include_unreferenced', 'category_source', 'report_field_id', 'report_category_ids', 'exclude_unclassified'}
         if locked.intersection(vals) and any(c.generated_at for c in self):
             raise UserError(_('Audience settings are frozen after generation. Duplicate the campaign for a new selection; history is preserved.'))
-        return super().write(vals)
+        vals = dict(vals)
+        if 'report_field_id' in vals and 'report_category_ids' not in vals and any(c.report_field_id.id != vals['report_field_id'] for c in self):
+            vals['report_category_ids'] = [Command.clear()]
+        result = super().write(vals)
+        if {'report_field_id', 'category_source'}.intersection(vals):
+            for field in self.filtered(lambda c:c.category_source == 'report').report_field_id:
+                self._load_classification_values(field)
+        return result
 
     def _customers(self):
         self.ensure_one()
@@ -121,15 +128,22 @@ class Campaign(models.Model):
         self.ensure_one()
         return self.report_category_ids if self.category_source == 'report' else self.category_ids
 
-    def action_load_report_categories(self):
-        self.ensure_one()
+    @api.model
+    def _load_classification_values(self, field):
+        """Refresh reference catalog only, never products or campaign audience.
+
+        Shared by onchange, persisted changes, generation and the refresh button.
+        Keys are namespaced by source_field_id, so identical Family/Minor/Report
+        labels never share an audience selection record.
+        """
         self._manager()
-        if self.category_source != 'report' or not self.report_field_id:
-            raise UserError(_('Select the product field labelled Report Category first.'))
+        field.ensure_one()
+        if (field.model not in ('product.product', 'product.template') or
+            field.ttype not in ('char', 'selection', 'many2one') or not field.store):
+            raise UserError(_('Choose a stored product text, selection or many-to-one classification field.'))
         Catalog = self.env['sansha.report.category']
-        # Field lock serialises catalog import for two managers without changing product data.
-        self.env.cr.execute('SELECT id FROM ir_model_fields WHERE id = %s FOR UPDATE', [self.report_field_id.id])
-        existing = {c.key for c in Catalog.search([('source_field_id', '=', self.report_field_id.id)])}
+        self.env.cr.execute('SELECT id FROM ir_model_fields WHERE id = %s FOR UPDATE', [field.id])
+        existing = {category.key: category for category in Catalog.search([('source_field_id', '=', field.id)])}
         discovered = {}
         Product = self.env['product.product'].with_context(active_test=False)
         cursor = 0
@@ -138,14 +152,53 @@ class Campaign(models.Model):
             if not batch:
                 break
             for product in batch:
-                key, label = report_value(product, self.report_field_id)
-                if key and key not in existing:
+                key, label = report_value(product, field)
+                if key:
                     discovered.setdefault(key, label)
             cursor = batch[-1].id
-        if discovered:
-            Catalog.create([{'source_field_id': self.report_field_id.id, 'key': k, 'name': v} for k, v in discovered.items()])
+        added = [{'source_field_id': field.id, 'key': key, 'name': label}
+                 for key, label in discovered.items() if key not in existing]
+        if added:
+            Catalog.create(added)
+        for key, label in discovered.items():
+            if key in existing and existing[key].name != label:
+                existing[key].name = label
+        return len(added), len(discovered)
+
+    @api.onchange('category_source', 'report_field_id')
+    def _onchange_classification(self):
+        for campaign in self:
+            # Never change a generated campaign's frozen audience.
+            if campaign.generated_at:
+                continue
+            if campaign.category_source == 'report':
+                field = campaign.report_field_id
+                campaign.report_category_ids = campaign.report_category_ids.filtered(lambda c: c.source_field_id == field)
+                if field and campaign.env.user.has_group('sansha_sales_development.group_manager'):
+                    _added, count = campaign._load_classification_values(field)
+                    if not count:
+                        return {'warning': {'title': _('No classification values found'),
+                            'message': _('The selected product field has no non-empty values on readable products. Check product classification or choose the template/variant field actually populated.')}}
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        # Also works for imports/API callers without a browser onchange.
+        for field in records.filtered(lambda c:c.category_source == 'report').report_field_id:
+            self._load_classification_values(field)
+        return records
+
+    def action_load_report_categories(self):
+        self.ensure_one()
+        self._manager()
+        if self.category_source != 'report' or not self.report_field_id:
+            raise UserError(_('Select a product classification field: Report Category, Family, Minor Category or another supported field.'))
+        added, total = self._load_classification_values(self.report_field_id)
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
-            'title': _('Report categories loaded'), 'message': _('%s category values added. Select the categories for this campaign.', len(discovered)), 'type': 'success', 'sticky': False}}
+            'title': _('Classification values loaded'),
+            'message': _('%(added)s new values added; %(total)s non-empty values found for %(field)s. Select the values for this campaign.',
+                         added=added, total=total, field=self.report_field_id.field_description),
+            'type': 'success' if total else 'warning', 'sticky': not bool(total)}}
 
     def _ensure_no_order_templates(self):
         for campaign in self:

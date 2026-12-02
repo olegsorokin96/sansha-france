@@ -19,7 +19,7 @@ def report_value(product, field):
 
 class ReportCategory(models.Model):
     _name = 'sansha.report.category'
-    _description = 'Product Report Category'
+    _description = 'Product Classification Value'
     _order = 'name'
 
     name = fields.Char(required=True, translate=True)

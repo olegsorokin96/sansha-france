@@ -35,7 +35,7 @@ class Opportunity(models.Model):
     country_id = fields.Many2one(related='partner_id.country_id', store=True, index=True)
     eligible = fields.Boolean(default=True, readonly=True, index=True)
     missing_category_ids = fields.Many2many('product.category', string='Missing Categories', readonly=True)
-    missing_report_category_ids = fields.Many2many('sansha.report.category', string='Missing Report Categories', readonly=True)
+    missing_report_category_ids = fields.Many2many('sansha.report.category', string='Missing Classification Values', readonly=True)
     has_other_sales = fields.Boolean(readonly=True)
     last_purchase_at = fields.Datetime(readonly=True)
     stage = fields.Selection([('review', 'Needs review'), ('ready', 'Ready to send'), ('sent', 'Sent manually'),

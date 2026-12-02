@@ -1,3 +1,9 @@
+# Sansha CRM v0.5.1 — product classifications
+
+Version 19.0.3.0.1. Automatically loads classification values for Report Category, Family, Minor Category or another supported stored product field. Variant/template sources and char/selection/many2one types use the same existing audience engine. Clears incompatible draft selections on source changes; keeps generated campaign settings locked. Technical field/model IDs are unchanged for upgrade compatibility.
+
+See ../CLASSIFICATION_v0_5_1_RU.md. 98 local checks pass; native Odoo ORM tests added but not executed here.
+
 # Sansha CRM v0.5 — 19.0.3.0.0
 
 Adds buying-cycle risk indicators, same-company/country/type peer category recommendations, native Odoo email composition and existing-thread email routing, organization contact roles, proposal reminders, sample lifecycle tracking and snapshotted conversation playbooks.

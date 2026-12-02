@@ -22,7 +22,7 @@
       <form delete="true">
         <header>
           <button name="action_refresh_sales_tools" type="object" string="Refresh Proposals and Samples" groups="sansha_sales_development.group_manager" />
-          <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="activity_scope == 'inactive' or category_source != 'report'" />
+          <button name="action_load_report_categories" type="object" string="Load Classification Values" groups="sansha_sales_development.group_manager" invisible="activity_scope == 'inactive' or category_source != 'report'" />
           <button name="action_generate" type="object" string="Find Customers" class="oe_highlight" groups="sansha_sales_development.group_manager" invisible="state == 'closed'" />
           <button name="action_check_purchases" type="object" string="Check New Purchases" groups="sansha_sales_development.group_manager" invisible="not generated_at" />
           <button name="action_close" type="object" string="Close Campaign" groups="sansha_sales_development.group_manager" confirm="Close this campaign and remove its pending module activities?" invisible="state == 'closed'" />
@@ -49,8 +49,8 @@
           <group>
             <group string="Category Selection" invisible="activity_scope == 'inactive'">
               <field name="category_source" readonly="generated_at" />
-              <field name="report_field_id" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
-              <field name="report_category_ids" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" options="{'no_create': True}" />
+              <field name="report_field_id" options="{'no_create': True}" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
+              <field name="report_category_ids" options="{'no_create': True}" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
               <field name="exclude_unclassified" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
               <field name="category_ids" widget="many2many_tags" invisible="category_source != 'standard'" readonly="generated_at" />
               <field name="include_children" invisible="category_source != 'standard'" readonly="generated_at" />
