@@ -32,4 +32,3 @@ access_playbook_user,playbook user,model_sansha_crm_playbook,group_user,1,0,0,0
 access_playbook_manager,playbook manager,model_sansha_crm_playbook,group_manager,1,1,1,1
 access_playbook_question_user,playbook_question user,model_sansha_crm_playbook_question,group_user,1,0,0,0
 access_playbook_question_manager,playbook_question manager,model_sansha_crm_playbook_question,group_manager,1,1,1,1
-access_inactivity_user,shared inactivity read,model_sansha_crm_inactivity,group_user,1,0,0,0
