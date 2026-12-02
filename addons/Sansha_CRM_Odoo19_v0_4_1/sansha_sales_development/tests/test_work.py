@@ -126,3 +126,24 @@ class TestWork(TestCampaign):
         row = rows.filtered(lambda r: r.employee_id == self.employee)
         self.assertEqual(row.contacts_week, 1)
         self.assertEqual(row.customers_week, 1)
+
+    def test_work_queue_search_with_odoo_normalized_domains(self):
+        from odoo.tools import OrderedSet
+        entry = self.entry()
+        entry.write({'next_action_date': fields.Date.context_today(entry)})
+        model = self.env['sansha.crm.opportunity'].with_user(self.manager)
+        self.assertIn(entry, model.search([('work_status', '=', 'today')]))
+        self.assertIn(entry, model.search([('work_status', 'in', OrderedSet(['today', 'overdue']))]))
+        self.assertNotIn(entry, model.search([('work_status', 'not in', OrderedSet(['today']))]))
+        self.assertFalse(model.search([('work_status', 'in', OrderedSet())]))
+
+    def test_priority_search_with_odoo_normalized_domains(self):
+        from odoo.tools import OrderedSet
+        entry = self.entry()
+        model = self.env['sansha.crm.opportunity'].with_user(self.manager)
+        score = entry.priority
+        self.assertIn(entry, model.search([('priority', '=', score)]))
+        self.assertIn(entry, model.search([('priority', 'in', OrderedSet([score]))]))
+        self.assertNotIn(entry, model.search([('priority', '!=', score)]))
+        self.assertFalse(model.search([('priority', 'in', OrderedSet())]))
+        self.assertIn(entry, model.search([('priority', '>=', score)]))

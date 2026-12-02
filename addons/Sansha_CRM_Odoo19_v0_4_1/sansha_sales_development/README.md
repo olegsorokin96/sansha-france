@@ -1,3 +1,9 @@
+# Hotfix v0.4.1 — Odoo 19 domain normalization
+
+Version 19.0.2.0.1. Fixes Work Status filters receiving Odoo OrderedSet and Priority equality normalized to in/not in. Handles iterable filter values without treating a string selection key as a sequence of characters. Existing permissions and company scopes are preserved.
+
+63 local tests passed; native Odoo ORM tests added but not executed here. Upgrade the same technical addon; no data deletion required. See ../START_HERE_RU.md.
+
 # Sansha CRM v0.4 — team workspace
 
 Version 19.0.2.0.0. Supersedes v0.3 while keeping the technical addon name and existing campaign records.

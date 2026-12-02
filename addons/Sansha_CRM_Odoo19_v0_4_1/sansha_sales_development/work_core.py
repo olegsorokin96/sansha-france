@@ -1,5 +1,6 @@
 """Pure rules shared by the work queue and its regression tests."""
 from datetime import timedelta
+from collections.abc import Iterable
 
 RESULT_DAYS = {'no_answer': 3, 'interested': 5, 'catalog': 5, 'price': 7, 'later': 14, 'declined': 0, 'other': 7}
 
@@ -29,3 +30,28 @@ def priority_score(total, threshold, last_order, today, has_sales, missing_categ
         score += 20
         reasons.append('Buys other categories')
     return score, reasons
+
+
+def search_values(value):
+    """Odoo 19 normalizes equality to membership in an OrderedSet.
+
+    Strings are scalar selection keys, while all iterable containers (including
+    MutableSet/OrderedSet, frozenset and generators) contain the actual keys.
+    """
+    return set(value) if isinstance(value, Iterable) and not isinstance(value, (str, bytes)) else {value}
+
+
+def matches_search(actual, operator, value):
+    if operator in ('=', 'in'):
+        return actual in search_values(value)
+    if operator in ('!=', 'not in'):
+        return actual not in search_values(value)
+    if operator == '>=':
+        return actual >= value
+    if operator == '>':
+        return actual > value
+    if operator == '<=':
+        return actual <= value
+    if operator == '<':
+        return actual < value
+    raise ValueError('Unsupported filter operator: %s' % operator)

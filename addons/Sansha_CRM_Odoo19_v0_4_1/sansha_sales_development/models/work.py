@@ -2,7 +2,7 @@ from datetime import timedelta
 from markupsafe import Markup
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
-from ..work_core import queue_state, priority_score
+from ..work_core import queue_state, priority_score, search_values, matches_search
 from .opportunity import MANAGER, TERMINAL
 
 RESULTS = [('no_answer', 'No answer'), ('interested', 'Interested'), ('catalog', 'Requested catalogue'),
@@ -99,7 +99,7 @@ class Opportunity(models.Model):
     def _search_work_status(self, operator, value):
         if operator not in ('=', '!=', 'in', 'not in'):
             raise UserError(_('Unsupported work queue filter.'))
-        values = set(value if isinstance(value, (tuple, list)) else [value])
+        values = search_values(value)
         # ORM search keeps company and employee record rules in force. No sudo.
         records = self.search([])
         wanted = records.filtered(lambda r: r.work_status in values)
@@ -107,12 +107,10 @@ class Opportunity(models.Model):
 
     @api.model
     def _search_priority(self, operator, value):
-        if operator not in ('>=', '>', '=', '<', '<='):
+        if operator not in ('>=', '>', '=', '!=', '<', '<=', 'in', 'not in'):
             raise UserError(_('Unsupported priority filter.'))
-        compare = {'>=': lambda a: a >= value, '>': lambda a: a > value,
-                   '=': lambda a: a == value, '<': lambda a: a < value, '<=': lambda a: a <= value}[operator]
         records = self.search([])
-        return [('id', 'in', records.filtered(lambda r: compare(r.priority)).ids)]
+        return [('id', 'in', records.filtered(lambda r: matches_search(r.priority, operator, value)).ids)]
 
     def _account_members(self):
         self.ensure_one()
