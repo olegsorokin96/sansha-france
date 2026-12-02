@@ -1,2 +1,0 @@
-Passed: Python syntax; XML parsing; manifest data files; 10 independent calculation cases.
-Not executed: Odoo installation, ORM tests, browser/UI tests (Odoo runtime not available).

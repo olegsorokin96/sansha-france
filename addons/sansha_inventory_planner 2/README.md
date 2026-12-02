@@ -31,3 +31,18 @@ Each plan is for one company and warehouse. Global company record rules apply to
 
 ## Verification
 Python syntax, XML parsing, manifest/security reference checks and standalone calculation cases can be run without Odoo. Odoo transaction tests are included for a staging installation with `--test-enable --test-tags /sansha_inventory_planner`. No live Odoo installation was available during packaging: actual installation and UI behaviour still require staging validation.
+
+## v1.1 — Excel and factory order
+- Upgrade existing module (Apps > Sansha Inventory Planner > Upgrade), do not uninstall.
+- Recalculate existing plans after upgrading to populate new snapshot fields.
+- Category Mapping: select existing Family, Report Category and Minor Category fields from product.product or product.template. Until configured, these columns are blank. A field being empty on a product also gives a blank. The module does not invent categories.
+- Price = product sales price with variant extras, not a customer pricelist. Cost = company product cost. Both are captured when calculating.
+- Download Excel exports all saved result rows, not just the current page. Includes Inventory Analysis, Factory Order and Plan Details.
+- Factory Order tab / Search Results: edit Factory order qty and Factory note. Positive quantities only are included in the factory file. Recalculation resets edits. No order is sent and no Odoo purchase order is created.
+- Download Factory Order is a separate workbook without internal cost and retail prices; it contains SKU, Product, Family, Report Category, Minor Category, Unit, Order qty and Notes, plus plan metadata.
+- Search Results provides full-size list search, filters and category grouping. Export buttons always use the whole plan regardless of list filters.
+- XLSX text is explicitly written as text to preserve SKU leading zeros and avoid interpreting text as formulas.
+- Python dependency: xlsxwriter (normally available in the Odoo environment). No report_xlsx addon needed.
+
+## v1.2 — Complete SKU coverage
+All tracked stock product variants in the selected company scope (shared products plus company products) now generate a line, including zero sales and zero stock. Services and non-stock-tracked goods are intentionally excluded. Category / Specific SKUs filters still narrow the scope when selected. Include archived SKUs defaults to enabled for new plans; enable it explicitly on older plans if needed. Archived results are marked in the full Excel and can be filtered in Search Results. Existing factory draft workflow is unchanged: review quantities, particularly archived items, before exporting. Calculation Details shows Analyzed SKUs, which equals saved result lines after recalculation.

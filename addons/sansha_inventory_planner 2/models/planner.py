@@ -1,3 +1,4 @@
+import base64
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 from dateutil.relativedelta import relativedelta
@@ -29,6 +30,8 @@ class InventoryPlan(models.Model):
     forecast_until = fields.Date(required=True, default=lambda self: fields.Date.context_today(self) + relativedelta(months=6))
     stock_basis = fields.Selection([('onhand', 'On Hand'), ('incoming', 'On Hand + Incoming'),
         ('forecast', 'Forecasted (consume confirmed outgoing first)')], default='forecast', required=True)
+    include_archived = fields.Boolean(string='Include archived SKUs', default=True)
+    analyzed_sku_count = fields.Integer(string='Analyzed SKUs', readonly=True, copy=False)
     category_id = fields.Many2one('product.category')
     product_ids = fields.Many2many('product.product', string='Specific SKUs', domain="[('is_storable', '=', True)]")
     line_ids = fields.One2many('sansha.inventory.plan.line', 'plan_id', copy=False)
@@ -42,6 +45,89 @@ class InventoryPlan(models.Model):
     discount_30_cover = fields.Integer(default=270, string='30%: minimum cover days')
     discount_50_cover = fields.Integer(default=365, string='50%: minimum cover days')
     no_sales_discount = fields.Selection([('0', 'Review only'), ('20', '20%'), ('30', '30%'), ('50', '50%')], default='0', required=True)
+
+    family_field_id = fields.Many2one('ir.model.fields', string='Family source field',
+        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+    report_category_field_id = fields.Many2one('ir.model.fields', string='Report Category source field',
+        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+    minor_category_field_id = fields.Many2one('ir.model.fields', string='Minor Category source field',
+        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+    export_file = fields.Binary(attachment=False, readonly=True, copy=False)
+    export_filename = fields.Char(readonly=True, copy=False)
+
+    @api.constrains('family_field_id', 'report_category_field_id', 'minor_category_field_id')
+    def _check_mapping(self):
+        for plan in self:
+            for source in (plan.family_field_id, plan.report_category_field_id, plan.minor_category_field_id):
+                if source and (source.model not in ('product.product', 'product.template') or
+                               source.ttype not in ('char', 'selection', 'many2one', 'many2many')):
+                    raise ValidationError(_('Category sources must be text, selection or relation fields on products.'))
+
+    def _category_label(self, product, source):
+        if not source:
+            return ''
+        record = product if source.model == 'product.product' else product.product_tmpl_id
+        # Normal ORM reads preserve field groups and record access; never sudo custom data.
+        value = record[source.name]
+        if source.ttype in ('many2one', 'many2many'):
+            return ', '.join(value.mapped('display_name'))
+        if source.ttype == 'selection':
+            return dict(record._fields[source.name]._description_selection(self.env)).get(value, value) or ''
+        return value or ''
+
+    def action_view_results(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': _('Planning Results'),
+                'res_model': 'sansha.inventory.plan.line', 'view_mode': 'list,form',
+                'domain': [('plan_id', '=', self.id)],
+                'context': {'default_plan_id': self.id},
+                'search_view_id': self.env.ref('sansha_inventory_planner.view_plan_line_search').id}
+
+    def _export_rows(self):
+        self.ensure_one()
+        return [dict(sku=line.sku or '', product=line.product_name or line.product_id.display_name,
+                     family=line.family or '', report_category=line.report_category or '',
+                     minor_category=line.minor_category or '', archived='Yes' if line.is_archived else 'No', cost=line.unit_cost, price=line.sale_price,
+                     sold=line.sold_qty, on_hand=line.on_hand, incoming=line.incoming_qty,
+                     outgoing=line.outgoing_qty, forecasted=line.forecasted_qty, demand=line.demand_qty,
+                     to_order=line.to_order, factory_qty=line.factory_qty, excess=line.excess_qty,
+                     discount=line.discount_pct, unit=line.uom_id.display_name,
+                     note=line.factory_note or '',
+                     status=dict(line._fields['status']._description_selection(self.env)).get(line.status, ''))
+                for line in self.line_ids]
+
+    def _download_excel(self, factory_only=False):
+        self.ensure_one()
+        if self.state != 'calculated':
+            raise ValidationError(_('Calculate the plan again before exporting.'))
+        if not self.line_ids:
+            raise ValidationError(_('There are no result lines to export.'))
+        from .excel_export import build_workbook
+        metadata = {'Plan': self.name, 'Company': self.company_id.display_name,
+                    'Warehouse': self.warehouse_id.display_name, 'Currency': self.currency_id.name,
+                    'Include archived SKUs': 'Yes' if self.include_archived else 'No',
+                    'Analyzed SKUs': str(self.analyzed_sku_count),
+                    'Sales history from': str(self.analysis_start), 'Sales history through': str(self.analysis_end),
+                    'Planning start': str(self.planning_start), 'Forecast end (exclusive)': str(self.forecast_until),
+                    'Stock basis': dict(self._fields['stock_basis']._description_selection(self.env))[self.stock_basis],
+                    'Calculated at (UTC)': str(self.calculated_at),
+                    'Family source': self.family_field_id.name or 'Not configured',
+                    'Report Category source': self.report_category_field_id.name or 'Not configured',
+                    'Minor Category source': self.minor_category_field_id.name or 'Not configured'}
+        rows = self._export_rows()
+        if factory_only and not any(row['factory_qty'] > 0 for row in rows):
+            raise ValidationError(_('No positive factory order quantities.'))
+        content = build_workbook(rows, metadata, factory_only=factory_only)
+        filename = 'Sansha_%s_%s.xlsx' % ('Factory_Order' if factory_only else 'Inventory_Plan', self.id)
+        self.write({'export_file': base64.b64encode(content), 'export_filename': filename})
+        return {'type': 'ir.actions.act_url', 'target': 'self',
+                'url': '/web/content/sansha.inventory.plan/%s/export_file/%s?download=true' % (self.id, filename)}
+
+    def action_export_excel(self):
+        return self._download_excel()
+
+    def action_export_factory(self):
+        return self._download_excel(factory_only=True)
 
     @api.depends('line_ids.to_order', 'line_ids.unit_cost', 'line_ids.excess_qty')
     def _compute_totals(self):
@@ -76,8 +162,9 @@ class InventoryPlan(models.Model):
     def write(self, vals):
         # Never leave previous results labelled current after changing parameters.
         inputs = {'company_id', 'warehouse_id', 'analysis_start', 'analysis_end', 'horizon',
-                  'custom_days', 'forecast_until', 'stock_basis', 'category_id', 'product_ids',
-                  'discount_20_cover', 'discount_30_cover', 'discount_50_cover', 'no_sales_discount'}
+                  'custom_days', 'forecast_until', 'stock_basis', 'category_id', 'product_ids', 'include_archived',
+                  'discount_20_cover', 'discount_30_cover', 'discount_50_cover', 'no_sales_discount',
+                  'family_field_id', 'report_category_field_id', 'minor_category_field_id'}
         if inputs.intersection(vals) and 'line_ids' not in vals:
             vals = dict(vals, state='draft')
         return super().write(vals)
@@ -99,7 +186,7 @@ class InventoryPlan(models.Model):
                 domain.append(('id', 'in', plan.product_ids.ids))
             if plan.category_id:
                 domain.append(('categ_id', 'child_of', plan.category_id.id))
-            products = self.env['product.product'].with_company(plan.company_id).search(domain)
+            products = self.env['product.product'].with_company(plan.company_id).with_context(active_test=not plan.include_archived).search(domain)
             locations = self.env['stock.location'].search([('id', 'child_of', plan.warehouse_id.view_location_id.id)])
             location_ids = set(locations.ids)
             # Completed customer deliveries minus customer returns. Include POS deliveries;
@@ -125,8 +212,6 @@ class InventoryPlan(models.Model):
             for product in scoped:
                 net_sold = sold[product.id]
                 onhand, incoming, outgoing = product.qty_available, product.incoming_qty, product.outgoing_qty
-                if not any((net_sold, onhand, incoming, outgoing)):
-                    continue
                 result = calculate(net_sold, history_days, horizon_days, onhand,
                                    incoming, outgoing, plan.stock_basis, product.uom_id.rounding)
                 discount = 0
@@ -144,6 +229,13 @@ class InventoryPlan(models.Model):
                         discount = 20
                 commands.append(Command.create({
                     'product_id': product.id, 'sold_qty': net_sold,
+                    'product_name': product.display_name,
+                    'is_archived': not product.active,
+                    'sale_price': product.lst_price,
+                    'family': plan._category_label(product, plan.family_field_id),
+                    'report_category': plan._category_label(product, plan.report_category_field_id),
+                    'minor_category': plan._category_label(product, plan.minor_category_field_id),
+                    'factory_qty': result['order'],
                     'daily_sales': result['daily'], 'on_hand': onhand,
                     'incoming_qty': incoming, 'outgoing_qty': outgoing,
                     'forecasted_qty': result['forecasted'], 'demand_qty': result['demand'],
@@ -152,7 +244,7 @@ class InventoryPlan(models.Model):
                     'discount_pct': discount, 'unit_cost': product.standard_price,
                 }))
             plan.write({'line_ids': commands, 'forecast_until': target, 'planning_start': today,
-                        'state': 'calculated', 'calculated_at': fields.Datetime.now(),
+                        'state': 'calculated', 'analyzed_sku_count': len(products), 'calculated_at': fields.Datetime.now(),
                         'calculated_by': self.env.uid})
         return True
 
@@ -168,6 +260,21 @@ class InventoryPlanLine(models.Model):
     product_id = fields.Many2one('product.product', required=True, check_company=True)
     sku = fields.Char(related='product_id.default_code', string='SKU')
     uom_id = fields.Many2one(related='product_id.uom_id')
+    is_archived = fields.Boolean(string='Archived SKU')
+    product_name = fields.Char(string='Product name at calculation')
+    family = fields.Char()
+    report_category = fields.Char()
+    minor_category = fields.Char()
+    sale_price = fields.Float(string='Price', digits='Product Price', help='Product sales price including variant extras; not a customer pricelist price.')
+    factory_qty = fields.Float(string='Factory order qty', digits='Product Unit', help='Editable draft quantity. Recalculation resets this to To order.')
+    factory_note = fields.Char(string='Factory note')
+
+    @api.constrains('factory_qty')
+    def _check_factory_qty(self):
+        for line in self:
+            if line.factory_qty < 0:
+                raise ValidationError(_('Factory order quantity cannot be negative.'))
+
     sold_qty = fields.Float(string='Net sold', digits='Product Unit')
     daily_sales = fields.Float(digits=(16, 4))
     on_hand = fields.Float(digits='Product Unit')
