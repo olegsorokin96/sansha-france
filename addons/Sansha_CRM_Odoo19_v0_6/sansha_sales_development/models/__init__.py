@@ -10,3 +10,5 @@ from . import dashboard
 from . import insights
 from . import account_items
 from . import correspondence
+
+from . import purchase_summary

@@ -42,3 +42,18 @@ def is_automatic_mail(message):
     return (bool(auto and auto != 'no') or precedence in {'bulk','junk','list'}
             or bool(message.get('X-Autoreply') or message.get('X-Autorespond'))
             or message.get_content_type() == 'multipart/report')
+
+
+def single_recipient_address(value):
+    """Email Draft is one address; do not silently discard extra recipients."""
+    from email.utils import getaddresses
+    value=(value or '').strip()
+    if not value:
+        return ''
+    addresses=getaddresses([value])
+    if '\r' in value or '\n' in value or len(addresses)!=1:
+        raise ValueError('Enter one recipient address.')
+    address=normalize_email(addresses[0][1])
+    if not address:
+        raise ValueError('Enter one valid recipient address.')
+    return address

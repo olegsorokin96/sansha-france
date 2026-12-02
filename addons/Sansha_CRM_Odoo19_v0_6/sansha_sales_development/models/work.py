@@ -176,16 +176,7 @@ class Opportunity(models.Model):
                 fields.Date.context_today(rec), rec.has_other_sales,
                 bool(rec.missing_category_ids or rec.missing_report_category_ids))
             rec.priority, rec.priority_reason = score, '; '.join(reasons) or _('Standard priority')
-            lines = confirmed.order_line.filtered(lambda l: not l.display_type and not l.is_downpayment and l.product_uom_qty > 0)
-            breakdown = purchase_breakdown({
-                'category_id': line.product_id.categ_id.id,
-                'category_label': line.product_id.categ_id.display_name,
-                'uom_id': line.product_uom_id.id,
-                'uom_label': line.product_uom_id.display_name,
-                'quantity': line.product_uom_qty,
-            } for line in lines)
-            rows = [Markup('<li>{}: {} {}</li>').format(cat, qty, unit) for cat, qty, unit in breakdown]
-            rec.purchase_overview = Markup('<p>Confirmed Sales Orders; all dates. Totals include taxes, exclude cancelled orders, returns and POS. Only orders permitted by your Odoo access are shown.</p><ul>{}</ul>').format(Markup('').join(rows))
+            rec.purchase_overview = rec._build_purchase_overview(confirmed)
 
     def action_log_contact(self):
         self.ensure_one()

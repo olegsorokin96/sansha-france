@@ -126,6 +126,12 @@
               </group>
               <p>Days are calendar days. These values suggest the next step; employees can choose another date. Priority threshold uses the company currency and confirmed historical order totals including tax.</p>
             </page>
+            <page string="Purchase Summary Settings">
+              <group>
+                <field name="purchase_family_field_id" options="{'no_create':True}" />
+              </group>
+              <p>Family defines the model for purchased-model quantity totals. This display setting is independent of Product Classification Field used for audience selection. Changing it does not change the campaign audience. When missing, models are shown by product template/name and marked Family not set.</p>
+            </page>
           </notebook>
         </sheet>
         <chatter />

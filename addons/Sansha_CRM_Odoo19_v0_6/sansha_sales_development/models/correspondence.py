@@ -1,7 +1,7 @@
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import plaintext2html
-from ..sales_core import normalize_email, is_automatic_mail
+from ..sales_core import normalize_email, is_automatic_mail, single_recipient_address
 from .work import followup_access
 
 
@@ -28,7 +28,16 @@ class OpportunityMail(models.Model):
     def write(self,vals):
         if 'email_alias_id' in vals:
             raise AccessError(_('Use Enable Email Tracking to configure the fixed customer email route.'))
+        vals=dict(vals)
+        if vals.get('primary_person_id') and 'email_to' not in vals:
+            person=self.env['sansha.crm.person'].browse(vals['primary_person_id'])
+            vals['email_to']=person.contact_id.email or ''
         return super().write(vals)
+
+    @api.onchange('primary_person_id')
+    def _onchange_primary_recipient(self):
+        if self.primary_person_id:
+            self.email_to=self.primary_person_id.contact_id.email or ''
 
     def _compute_correspondence(self):
         for rec in self:
@@ -57,12 +66,29 @@ class OpportunityMail(models.Model):
                 'default_model':self._name,'default_res_ids':self.ids,'default_composition_mode':'comment',
                 'default_partner_ids':[Command.set(recipient.ids)],'default_subject':subject,
                 'default_body':plaintext2html(body or ''),'default_subtype_xmlid':'mail.mt_comment',
+                'allowed_company_ids':[self.company_id.id],
+                **({'default_email_from':self.env.user.email_formatted} if normalize_email(self.env.user.email) else {}),
                 'mail_post_autofollow':False}}
+
+    def _draft_recipient(self):
+        self.ensure_one()
+        try:
+            address=single_recipient_address(self.email_to)
+        except ValueError:
+            raise UserError(_('Enter one valid recipient email address in Email Draft. For multiple recipients, use the Odoo email composer.'))
+        if not address:
+            return self.primary_person_id.contact_id or self.partner_id
+        people=self.env['res.partner'].search([('commercial_partner_id','in',self._account_members().ids)])
+        matches=people.filtered(lambda person:normalize_email(person.email)==address)
+        if not matches:
+            raise UserError(_('The draft email does not match an active contact of this customer. Add the contact under this organization or choose an existing address.'))
+        primary=self.primary_person_id.contact_id
+        return primary if primary in matches else self.partner_id if self.partner_id in matches else matches.sorted('id')[:1]
 
     def action_compose_email(self):
         self.ensure_one()
-        recipient=self.primary_person_id.contact_id or self.partner_id
-        return self._compose_customer_email(recipient,self.subject,self.body)
+        followup_access(self)
+        return self._compose_customer_email(self._draft_recipient(),self.subject,self.body)
 
     def _message_post_after_hook(self,message,msg_values):
         result=super()._message_post_after_hook(message,msg_values)

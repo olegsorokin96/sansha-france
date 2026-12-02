@@ -149,3 +149,21 @@ class TestSalesTools(TestCampaign):
     def test_other_employee_cannot_change_proposals(self):
         entry=self.entry();offer=self.offer(entry)
         with self.assertRaises(AccessError):offer.with_user(self.other_employee).action_mark_sent()
+
+    def test_draft_recipient_and_native_composer_context(self):
+        entry=self.entry()
+        child=self.env['res.partner'].create({'name':'Email buyer','parent_id':self.p1.id,
+            'email':'buyer@example.invalid'})
+        self.employee.email='employee@example.invalid'
+        entry.with_user(self.employee).write({'email_to':child.email})
+        count=self.env['mail.mail'].search_count([])
+        action=entry.with_user(self.employee).action_compose_email()
+        context=action['context']
+        self.assertEqual(action['res_model'],'mail.compose.message')
+        self.assertEqual(context['default_res_ids'],entry.ids)
+        self.assertEqual(context['allowed_company_ids'],[self.company.id])
+        self.assertIn('employee@example.invalid',context['default_email_from'])
+        self.assertEqual(entry._draft_recipient(),child)
+        self.assertEqual(self.env['mail.mail'].search_count([]),count)
+        entry.email_to='unrelated@example.invalid'
+        with self.assertRaises(UserError):entry.action_compose_email()

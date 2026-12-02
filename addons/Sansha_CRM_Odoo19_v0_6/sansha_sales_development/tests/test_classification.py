@@ -78,3 +78,19 @@ class TestClassification(TestCampaign):
         campaign.report_category_ids=[Command.set(category.ids)]
         campaign.action_generate()
         self.assertFalse(campaign.opportunity_ids.filtered(lambda r:r.account_key=='code:W-SD-001'))
+
+    def test_purchase_summary_groups_family_across_products(self):
+        self.other.write({'x_sd_test_family':'JB9C'})
+        second=self.env['product.product'].create({'name':'Another size','type':'consu',
+            'categ_id':self.other_cat.id,'x_sd_test_family':'JB9C'})
+        first=self.sale(self.p1,self.other)
+        first.order_line.product_uom_qty=2
+        other=self.sale(self.p2,second)
+        other.order_line.product_uom_qty=6
+        campaign=self.campaign(purchase_family_field_id=self.family_field.id)
+        campaign.action_generate()
+        entry=campaign.opportunity_ids.filtered(lambda r:r.account_key=='code:W-SD-001')
+        overview=str(entry._build_purchase_overview(first|other))
+        self.assertIn('JB9C',overview)
+        self.assertIn('>8.0<',overview)
+        self.assertIn('Purchased Models',overview)

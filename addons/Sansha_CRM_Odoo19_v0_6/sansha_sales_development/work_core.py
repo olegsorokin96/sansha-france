@@ -76,5 +76,13 @@ def purchase_breakdown(lines):
         row[1] += line['quantity']
         if row[0] == 'Unclassified category' and category != row[0]: row[0] = category
         if row[2] == 'Unspecified unit' and unit != row[2]: row[2] = unit
-    keys = sorted(groups, key=lambda key: (groups[key][0].casefold(), groups[key][2].casefold(), key))
+    keys = sorted(groups, key=lambda key: (groups[key][0].casefold(), groups[key][2].casefold(), str(key[0]), str(key[1])))
     return [tuple(groups[key]) for key in keys]
+
+
+def purchase_model_identity(field_id, family_key, family_label, template_id, template_name, line_id, line_name):
+    """Use Family as the model, with an explicit non-guessed fallback."""
+    if family_key:
+        return 'family:%s:%s' % (field_id,family_key), str(family_label or 'Unnamed Family')
+    group='template:%s' % template_id if template_id else 'line:%s' % line_id
+    return group,'Family not set — %s' % (template_name or line_name or 'Unknown product')
