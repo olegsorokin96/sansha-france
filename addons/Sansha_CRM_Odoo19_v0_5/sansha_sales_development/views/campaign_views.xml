@@ -21,6 +21,7 @@
     <field name="arch" type="xml">
       <form delete="true">
         <header>
+          <button name="action_refresh_sales_tools" type="object" string="Refresh Proposals and Samples" groups="sansha_sales_development.group_manager" />
           <button name="action_load_report_categories" type="object" string="Load Report Categories" groups="sansha_sales_development.group_manager" invisible="activity_scope == 'inactive' or category_source != 'report'" />
           <button name="action_generate" type="object" string="Find Customers" class="oe_highlight" groups="sansha_sales_development.group_manager" invisible="state == 'closed'" />
           <button name="action_check_purchases" type="object" string="Check New Purchases" groups="sansha_sales_development.group_manager" invisible="not generated_at" />

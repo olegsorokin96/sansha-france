@@ -31,6 +31,9 @@
         <filter name="work_week" string="Next 7 Days" domain="[('work_status', '=', 'week')]" />
         <filter name="work_missing" string="No Next Action" domain="[('work_status', '=', 'missing')]" />
         <separator />
+        <separator />
+        <filter name="health_risk" string="Buying Cycle Overdue" domain="[('health_state','=','risk')]" />
+        <filter name="health_watch" string="Order Expected" domain="[('health_state','=','watch')]" />
       </search>
     </field>
   </record>
@@ -60,6 +63,8 @@
         <field name="priority" optional="hide" />
         <field name="refusal_reason" optional="hide" />
         <field name="attribution" optional="hide" />
+        <field name="health_state" optional="show" />
+        <field name="expected_order_date" optional="hide" />
       </list>
     </field>
   </record>
@@ -101,6 +106,12 @@
     <field name="arch" type="xml">
       <form create="false" delete="true">
         <header>
+          <button name="action_compose_email" type="object" string="Review and Send Email" />
+          <button name="action_enable_email_tracking" type="object" string="Enable Email Tracking" groups="sansha_sales_development.group_manager" />
+          <button name="action_add_person" type="object" string="Add Contact Person" />
+          <button name="action_add_offer" type="object" string="Track Proposal" />
+          <button name="action_add_sample" type="object" string="Track Sample" />
+          <button name="action_start_playbook" type="object" string="Conversation Playbook" />
           <button name="action_log_contact" type="object" string="Log Contact" />
           <button name="action_order_history" type="object" string="All Orders" />
           <button name="action_account_history" type="object" string="Customer History" />
@@ -167,6 +178,20 @@
                 </group>
               </group>
               <field name="purchase_overview" />
+            </page>
+            <page string="Buying Cycle and Suggestions">
+              <group>
+                <field name="health_state" />
+                <field name="normal_order_interval" />
+                <field name="days_since_order" />
+                <field name="expected_order_date" />
+                <field name="health_explanation" />
+              </group>
+              <button name="action_create_health_task" type="object" string="Create Buying Cycle Reminder" />
+              <group>
+                <field name="recommendation_peer_count" />
+              </group>
+              <field name="recommendation_html" />
             </page>
             <page string="Email Draft">
               <group>
@@ -276,6 +301,64 @@
                   <field name="valid_until" />
                   <field name="state" />
                   <field name="approved_by" />
+                </list>
+              </field>
+            </page>
+            <page string="People and Roles">
+              <field name="primary_person_id" domain="[('company_id','=',company_id),('account_key','=',account_key)]" options="{'no_create':True}" />
+              <field name="all_person_ids" readonly="1">
+                <list create="false" delete="false">
+                  <field name="name" />
+                  <field name="contact_id" />
+                  <field name="role" />
+                  <field name="influence" />
+                  <field name="job_title" />
+                  <field name="email" />
+                  <field name="phone" />
+                </list>
+              </field>
+            </page>
+            <page string="Email History">
+              <group>
+                <field name="email_tracking_address" readonly="1" />
+              </group>
+              <div class="alert alert-info">Use Review and Send Email for native Odoo threading. After an administrator configures incoming mail routing, BCC or forward a work email to the tracking address to attach it here. This does not read arbitrary past messages from your personal mailbox. Original messages and attachments are available in the corresponding follow-up chatter.</div>
+              <field name="correspondence_ids" readonly="1">
+                <list create="false" edit="false" delete="false">
+                  <field name="date" />
+                  <field name="email_from" />
+                  <field name="subject" />
+                  <field name="message_type" />
+                  <field name="body" optional="hide" />
+                </list>
+              </field>
+            </page>
+            <page string="Proposals and Samples">
+              <field name="all_offer_ids" readonly="1">
+                <list create="false" delete="false">
+                  <field name="name" />
+                  <field name="recipient_id" />
+                  <field name="sent_at" />
+                  <field name="due_date" />
+                  <field name="state" />
+                </list>
+              </field>
+              <field name="all_sample_ids" readonly="1">
+                <list create="false" delete="false">
+                  <field name="name" />
+                  <field name="product_id" />
+                  <field name="quantity" />
+                  <field name="state" />
+                  <field name="feedback_due" />
+                  <field name="verdict" />
+                </list>
+              </field>
+              <field name="interview_ids" readonly="1">
+                <list create="false" delete="false">
+                  <field name="name" />
+                  <field name="playbook_id" />
+                  <field name="state" />
+                  <field name="completed_at" />
                 </list>
               </field>
             </page>

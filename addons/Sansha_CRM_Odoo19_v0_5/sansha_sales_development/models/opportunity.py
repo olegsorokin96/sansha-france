@@ -96,7 +96,7 @@ class Opportunity(models.Model):
         if {'campaign_id', 'partner_id', 'account_key'}.intersection(vals):
             raise UserError(_('Customer and campaign are fixed. Create another follow-up instead.'))
         if not self.env.user.has_group(MANAGER):
-            allowed = {'stage', 'email_to', 'language', 'subject', 'body', 'note', 'next_action_date', 'next_activity_type_id', 'refusal_reason', 'attribution', 'attribution_note', 'attributed_order_id'}
+            allowed = {'stage', 'email_to', 'language', 'subject', 'body', 'note', 'next_action_date', 'next_activity_type_id', 'refusal_reason', 'attribution', 'attribution_note', 'attributed_order_id', 'primary_person_id'}
             if set(vals) - allowed:
                 raise AccessError(_('This field may only be changed by a Sales Development manager.'))
         if vals.get('stage') == 'ready':

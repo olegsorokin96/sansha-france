@@ -15,4 +15,10 @@
   <menuitem id="menu_queue_today" parent="menu_work_queue" name="Today" action="action_queue_today" sequence="3" />
   <menuitem id="menu_queue_week" parent="menu_work_queue" name="Next 7 Days" action="action_queue_week" sequence="4" />
   <menuitem id="menu_queue_missing" parent="menu_work_queue" name="No Next Action" action="action_queue_missing" sequence="5" />
+  <menuitem id="menu_people" name="Organization Contacts" parent="menu_root" action="action_people" sequence="72" />
+  <menuitem id="menu_offers" name="Tracked Proposals" parent="menu_root" action="action_offers" sequence="73" />
+  <menuitem id="menu_samples" name="Sample Tracking" parent="menu_root" action="action_samples" sequence="74" />
+  <menuitem id="menu_interviews" name="Conversation Notes" parent="menu_root" action="action_interviews" sequence="75" />
+  <menuitem id="menu_playbooks" name="Conversation Playbooks" parent="menu_root" action="action_playbooks" sequence="95" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_answers" name="Conversation Answers" parent="menu_root" action="action_conversation_answers" sequence="76" groups="sansha_sales_development.group_manager" />
 </odoo>

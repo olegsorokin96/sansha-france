@@ -1,3 +1,13 @@
+# Sansha CRM v0.5 — 19.0.3.0.0
+
+Adds buying-cycle risk indicators, same-company/country/type peer category recommendations, native Odoo email composition and existing-thread email routing, organization contact roles, proposal reminders, sample lifecycle tracking and snapshotted conversation playbooks.
+
+Customer/account history remains code-based with company boundaries. Sales record rules apply to financial and peer calculations. Email tracking requires administrator mail-domain/incoming/outgoing configuration; it is not automatic full personal-inbox synchronization. No automatic outbound campaign sequences are sent. A done stock transfer confirms dispatch, not customer receipt.
+
+See ../START_HERE_RU.md and ../FEATURES_v0_5_RU.md for installation, acceptance checks and workflow definitions. 90 local checks pass; native Odoo/PostgreSQL integration tests are provided but have NOT been run in this environment. Stage-test before broader deployment.
+
+Earlier release notes follow for reference; the current validation report supersedes earlier counts.
+
 # Hotfix v0.4.1 — Odoo 19 domain normalization
 
 Version 19.0.2.0.1. Fixes Work Status filters receiving Odoo OrderedSet and Priority equality normalized to in/not in. Handles iterable filter values without treating a string selection key as a sequence of characters. Existing permissions and company scopes are preserved.

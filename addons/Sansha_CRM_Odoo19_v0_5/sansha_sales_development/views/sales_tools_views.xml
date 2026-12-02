@@ -1,0 +1,308 @@
+<odoo>
+  <record id="view_person_list" model="ir.ui.view">
+    <field name="name">view.person.list</field>
+    <field name="model">sansha.crm.person</field>
+    <field name="arch" type="xml">
+      <list create="false">
+        <field name="name" />
+        <field name="partner_id" />
+        <field name="contact_id" />
+        <field name="role" />
+        <field name="influence" />
+        <field name="job_title" />
+        <field name="email" />
+        <field name="phone" />
+        <field name="user_id" />
+      </list>
+    </field>
+  </record>
+  <record id="view_person_form" model="ir.ui.view">
+    <field name="name">view.person.form</field>
+    <field name="model">sansha.crm.person</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <field name="company_id" invisible="1" />
+          <field name="organization_partner_ids" invisible="1" />
+          <group>
+            <field name="name" />
+            <field name="opportunity_id" readonly="id" options="{'no_create': True}" />
+            <field name="partner_id" />
+            <field name="user_id" />
+            <field name="contact_id" domain="[('commercial_partner_id','in',organization_partner_ids)]" context="{'default_parent_id':partner_id}" />
+            <field name="role" />
+            <field name="influence" />
+            <field name="job_title" />
+            <field name="email" />
+            <field name="phone" />
+          </group>
+          <field name="note" />
+        </sheet>
+        <chatter />
+      </form>
+    </field>
+  </record>
+  <record id="action_people" model="ir.actions.act_window">
+    <field name="name">Organization Contacts</field>
+    <field name="res_model">sansha.crm.person</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="view_offer_list" model="ir.ui.view">
+    <field name="name">view.offer.list</field>
+    <field name="model">sansha.crm.offer</field>
+    <field name="arch" type="xml">
+      <list create="false" decoration-muted="state in ('closed','ordered')">
+        <field name="name" />
+        <field name="partner_id" />
+        <field name="user_id" />
+        <field name="recipient_id" />
+        <field name="quotation_id" />
+        <field name="sent_at" />
+        <field name="due_date" />
+        <field name="state" widget="badge" />
+        <field name="activity_ids" widget="list_activity" />
+      </list>
+    </field>
+  </record>
+  <record id="view_offer_form" model="ir.ui.view">
+    <field name="name">view.offer.form</field>
+    <field name="model">sansha.crm.offer</field>
+    <field name="arch" type="xml">
+      <form duplicate="false">
+        <header>
+          <button name="action_compose" type="object" string="Review and Send Email" />
+          <button name="action_mark_sent" type="object" string="I Sent This Proposal" invisible="state not in ('draft','replied')" confirm="Confirm that this proposal has actually been sent. This schedules internal reminders only." />
+          <button name="action_reply_received" type="object" string="Reply Received Manually" invisible="state != 'waiting'" />
+          <button name="action_close" type="object" string="Close Proposal" invisible="state == 'closed'" />
+          <field name="state" widget="statusbar" />
+        </header>
+        <sheet>
+          <field name="company_id" invisible="1" />
+          <field name="organization_partner_ids" invisible="1" />
+          <group>
+            <field name="name" />
+            <field name="opportunity_id" readonly="id" options="{'no_create': True}" />
+            <field name="partner_id" />
+            <field name="user_id" />
+            <field name="recipient_id" domain="[('commercial_partner_id','in',organization_partner_ids)]" readonly="state != 'draft'" />
+            <field name="recipient_email" />
+            <field name="quotation_id" domain="[('company_id','=',company_id),('partner_id.commercial_partner_id','in',organization_partner_ids)]" readonly="state != 'draft'" options="{'no_create': True}" />
+            <field name="followup_days" readonly="state != 'draft'" />
+            <field name="sent_at" />
+            <field name="due_date" />
+            <field name="reply_at" />
+            <field name="reply_message_id" />
+          </group>
+          <field name="proposal" readonly="state != 'draft'" />
+          <div class="alert alert-info">Sending opens Odoo's manual email composer. Confirm actual sending with I Sent This Proposal. A known-customer reply routed to this follow-up pauses reminders; automated replies do not. Closed and cancelled quotations require human review.</div>
+        </sheet>
+        <chatter />
+      </form>
+    </field>
+  </record>
+  <record id="action_offers" model="ir.actions.act_window">
+    <field name="name">Tracked Proposals</field>
+    <field name="res_model">sansha.crm.offer</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="view_offer_search" model="ir.ui.view">
+    <field name="name">view.offer.search</field>
+    <field name="model">sansha.crm.offer</field>
+    <field name="arch" type="xml">
+      <search>
+        <field name="name" />
+        <field name="partner_id" />
+        <field name="user_id" />
+        <filter name="waiting" string="Awaiting Reply" domain="[('state','=','waiting')]" />
+        <separator />
+        <filter name="overdue" string="Reply Overdue" domain="[('state','=','waiting'),('due_date','&lt;',context_today().strftime('%Y-%m-%d'))]" />
+        <separator />
+        <filter name="group_user" string="Employee" context="{'group_by':'user_id'}" />
+      </search>
+    </field>
+  </record>
+  <record id="view_sample_list" model="ir.ui.view">
+    <field name="name">view.sample.list</field>
+    <field name="model">sansha.crm.sample</field>
+    <field name="arch" type="xml">
+      <list create="false">
+        <field name="name" />
+        <field name="partner_id" />
+        <field name="product_id" />
+        <field name="quantity" />
+        <field name="user_id" />
+        <field name="state" widget="badge" />
+        <field name="picking_status" /><field name="warehouse_dispatch_at"/>
+        <field name="feedback_due" />
+        <field name="verdict" />
+        <field name="activity_ids" widget="list_activity" />
+      </list>
+    </field>
+  </record>
+  <record id="view_sample_form" model="ir.ui.view">
+    <field name="name">view.sample.form</field>
+    <field name="model">sansha.crm.sample</field>
+    <field name="arch" type="xml">
+      <form duplicate="false">
+        <header>
+          <button name="action_mark_sent" type="object" string="Mark Sent" invisible="state != 'draft'" confirm="Confirm that these samples have actually been dispatched. This action does not create an inventory shipment." />
+          <button name="action_mark_delivered" type="object" string="Confirm Delivery Manually" invisible="state != 'sent'" />
+          <button name="action_record_feedback" type="object" string="Save Feedback Result" invisible="state not in ('sent','delivered')" />
+          <button name="action_cancel" type="object" string="Cancel Sample Tracking" invisible="state in ('reviewed','cancelled')" />
+          <field name="state" widget="statusbar" />
+        </header>
+        <sheet>
+          <field name="company_id" invisible="1" />
+          <field name="organization_partner_ids" invisible="1" />
+          <group>
+            <field name="name" />
+            <field name="opportunity_id" readonly="id" options="{'no_create': True}" />
+            <field name="partner_id" />
+            <field name="user_id" />
+            <field name="recipient_id" domain="[('commercial_partner_id','in',organization_partner_ids)]" readonly="state != 'draft'" />
+            <field name="product_id" readonly="state != 'draft'" />
+            <field name="quantity" readonly="state != 'draft'" />
+            <field name="product_uom_id" />
+            <field name="picking_id" domain="[('company_id','=',company_id),('partner_id.commercial_partner_id','in',organization_partner_ids),('picking_type_id.code','=','outgoing')]" readonly="state != 'draft'" options="{'no_create': True}" />
+            <field name="picking_status" /><field name="warehouse_dispatch_at"/>
+            <field name="tracking_reference" />
+            <field name="feedback_days" />
+            <field name="sent_at" />
+            <field name="delivered_at" />
+            <field name="feedback_due" />
+            <field name="verdict" />
+          </group>
+          <field name="feedback" />
+          <group string="Orders After Dispatch">
+            <field name="orders_after_sample_ids" readonly="1">
+              <list create="false" edit="false" delete="false">
+                <field name="name" />
+                <field name="date_order" />
+                <field name="state" />
+                <field name="currency_id" />
+                <field name="amount_total" />
+              </list>
+            </field>
+          </group>
+          <p>Tracking only: this screen does not reserve stock or ship goods. Orders after dispatch are shown as context, not proof that samples caused the order. Warehouse dispatch status is shown separately. Confirm actual customer receipt manually; a completed stock transfer is not proof of receipt.</p>
+        </sheet>
+        <chatter />
+      </form>
+    </field>
+  </record>
+  <record id="action_samples" model="ir.actions.act_window">
+    <field name="name">Sample Tracking</field>
+    <field name="res_model">sansha.crm.sample</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="view_playbook_list" model="ir.ui.view">
+    <field name="name">view.playbook.list</field>
+    <field name="model">sansha.crm.playbook</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name" />
+        <field name="active" />
+      </list>
+    </field>
+  </record>
+  <record id="view_playbook_form" model="ir.ui.view">
+    <field name="name">view.playbook.form</field>
+    <field name="model">sansha.crm.playbook</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <field name="name" />
+            <field name="active" />
+          </group>
+          <field name="introduction" />
+          <field name="question_ids">
+            <list editable="bottom">
+              <field name="sequence" widget="handle" />
+              <field name="name" />
+              <field name="required_answer" />
+            </list>
+          </field>
+          <p>Questions are snapshotted when an employee starts a conversation. Archive an old playbook instead of removing questions used in completed conversations.</p>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="action_playbooks" model="ir.actions.act_window">
+    <field name="name">Conversation Playbooks</field>
+    <field name="res_model">sansha.crm.playbook</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="view_interview_list" model="ir.ui.view">
+    <field name="name">view.interview.list</field>
+    <field name="model">sansha.crm.interview</field>
+    <field name="arch" type="xml">
+      <list create="false">
+        <field name="name" />
+        <field name="partner_id" />
+        <field name="playbook_id" />
+        <field name="user_id" />
+        <field name="state" />
+        <field name="completed_by" />
+        <field name="completed_at" />
+      </list>
+    </field>
+  </record>
+  <record id="view_interview_form" model="ir.ui.view">
+    <field name="name">view.interview.form</field>
+    <field name="model">sansha.crm.interview</field>
+    <field name="arch" type="xml">
+      <form duplicate="false">
+        <header>
+          <button name="action_complete" type="object" string="Complete Conversation" invisible="not id or state != 'open'" />
+          <field name="state" widget="statusbar" />
+        </header>
+        <sheet>
+          <group>
+            <field name="name" readonly="state == 'done'" />
+            <field name="opportunity_id" readonly="id" options="{'no_create':True}" />
+            <field name="partner_id" />
+            <field name="user_id" />
+            <field name="playbook_id" readonly="id" options="{'no_create':True}" />
+            <field name="completed_by" />
+            <field name="completed_at" />
+          </group>
+          <field name="introduction" />
+          <div class="alert alert-info" invisible="id">Save this conversation first to populate the questions from the selected playbook.</div>
+          <field name="answer_ids" readonly="state == 'done'">
+            <list create="false" delete="false" editable="bottom">
+              <field name="sequence" optional="hide" />
+              <field name="question" />
+              <field name="required_answer" />
+              <field name="answer" />
+            </list>
+          </field>
+        </sheet>
+        <chatter />
+      </form>
+    </field>
+  </record>
+  <record id="action_interviews" model="ir.actions.act_window">
+    <field name="name">Conversation Notes</field>
+    <field name="res_model">sansha.crm.interview</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="view_interview_answer_list" model="ir.ui.view">
+    <field name="name">view.interview.answer.list</field>
+    <field name="model">sansha.crm.interview.answer</field>
+    <field name="arch" type="xml">
+      <list create="false" edit="false" delete="false">
+        <field name="interview_id" />
+        <field name="question" />
+        <field name="answer" />
+        <field name="user_id" />
+        <field name="company_id" groups="base.group_multi_company" />
+      </list>
+    </field>
+  </record>
+  <record id="action_conversation_answers" model="ir.actions.act_window">
+    <field name="name">Conversation Answers</field>
+    <field name="res_model">sansha.crm.interview.answer</field>
+    <field name="view_mode">list,form</field>
+  </record>
+</odoo>

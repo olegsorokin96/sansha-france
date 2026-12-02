@@ -6,3 +6,7 @@ from . import report_category
 
 from . import work
 from . import dashboard
+
+from . import insights
+from . import account_items
+from . import correspondence

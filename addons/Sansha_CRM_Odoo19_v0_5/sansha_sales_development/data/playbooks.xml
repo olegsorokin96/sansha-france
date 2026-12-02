@@ -1,0 +1,48 @@
+<odoo noupdate="1">
+  <record id="playbook_duval" model="sansha.crm.playbook">
+    <field name="name">Duval / Pointe Shoes — Customer Discovery</field>
+    <field name="introduction">Use these prompts during a normal phone conversation. Record the customer answers, then use Log Contact to record the call and its next action. Do not promise discounts or availability without checking.</field>
+  </record>
+  <record id="playbook_duval_q1" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">10</field>
+    <field name="name">Which pointe shoe brands and models do you currently sell?</field>
+    <field name="required_answer" eval="True" />
+  </record>
+  <record id="playbook_duval_q2" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">20</field>
+    <field name="name">What prevents you from ordering Sansha / Duval?</field>
+    <field name="required_answer" eval="True" />
+  </record>
+  <record id="playbook_duval_q3" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">30</field>
+    <field name="name">Which sizes, widths and shanks are most requested?</field>
+    <field name="required_answer" eval="False" />
+  </record>
+  <record id="playbook_duval_q4" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">40</field>
+    <field name="name">Would a fitting sample help? Which exact model and size?</field>
+    <field name="required_answer" eval="False" />
+  </record>
+  <record id="playbook_duval_q5" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">50</field>
+    <field name="name">Who decides on assortment and who places orders?</field>
+    <field name="required_answer" eval="False" />
+  </record>
+  <record id="playbook_duval_q6" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">60</field>
+    <field name="name">When is your next purchasing period?</field>
+    <field name="required_answer" eval="False" />
+  </record>
+  <record id="playbook_duval_q7" model="sansha.crm.playbook.question">
+    <field name="playbook_id" ref="playbook_duval" />
+    <field name="sequence">70</field>
+    <field name="name">What next step did we agree, and by which date?</field>
+    <field name="required_answer" eval="True" />
+  </record>
+</odoo>

@@ -37,6 +37,13 @@ class ResPartner(models.Model):
                     pending.write({'user_id': record.user_id.id or self.env.uid})
             commitments = self.env['sansha.crm.commitment'].search([('opportunity_id', 'in', records.ids)])
             commitments._sync_tasks()
+            for model in ('sansha.crm.offer','sansha.crm.sample','sansha.crm.person','sansha.crm.interview'):
+                items=self.env[model].search([('opportunity_id','in',records.ids)])
+                if model in ('sansha.crm.offer','sansha.crm.sample'): items._sync_reminder()
+                for item in items:
+                    manual=item.activity_ids.filtered(lambda a:not a.sd_managed)
+                    if manual: manual.write({'user_id':item.user_id.id or self.env.uid})
+
             for commitment in commitments:
                 manual = commitment.activity_ids.filtered(lambda a: not a.sd_managed)
                 if manual:

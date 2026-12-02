@@ -18,3 +18,17 @@ access_discount_user,discount user,model_sansha_crm_discount,group_user,1,1,1,0
 access_discount_manager,discount manager,model_sansha_crm_discount,group_manager,1,1,1,1
 access_contact_wizard_user,Log contact wizard,model_sansha_crm_contact_wizard,group_user,1,1,1,1
 access_dashboard_manager,Manager overview,model_sansha_crm_dashboard,group_manager,1,1,1,1
+access_person_user,person user,model_sansha_crm_person,group_user,1,1,1,0
+access_person_manager,person manager,model_sansha_crm_person,group_manager,1,1,1,1
+access_offer_user,offer user,model_sansha_crm_offer,group_user,1,1,1,0
+access_offer_manager,offer manager,model_sansha_crm_offer,group_manager,1,1,1,1
+access_sample_user,sample user,model_sansha_crm_sample,group_user,1,1,1,0
+access_sample_manager,sample manager,model_sansha_crm_sample,group_manager,1,1,1,1
+access_interview_user,interview user,model_sansha_crm_interview,group_user,1,1,1,0
+access_interview_manager,interview manager,model_sansha_crm_interview,group_manager,1,1,1,1
+access_interview_answer_user,interview_answer user,model_sansha_crm_interview_answer,group_user,1,1,1,0
+access_interview_answer_manager,interview_answer manager,model_sansha_crm_interview_answer,group_manager,1,1,1,1
+access_playbook_user,playbook user,model_sansha_crm_playbook,group_user,1,0,0,0
+access_playbook_manager,playbook manager,model_sansha_crm_playbook,group_manager,1,1,1,1
+access_playbook_question_user,playbook_question user,model_sansha_crm_playbook_question,group_user,1,0,0,0
+access_playbook_question_manager,playbook_question manager,model_sansha_crm_playbook_question,group_manager,1,1,1,1
