@@ -7,6 +7,7 @@ import pytz
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import ValidationError
 from .calculation import calculate
+from .category_mapping import pick_field
 
 
 class InventoryPlan(models.Model):
@@ -47,11 +48,11 @@ class InventoryPlan(models.Model):
     no_sales_discount = fields.Selection([('0', 'Review only'), ('20', '20%'), ('30', '30%'), ('50', '50%')], default='0', required=True)
 
     family_field_id = fields.Many2one('ir.model.fields', string='Family source field',
-        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+        domain="[('model', 'in', ['product.product', 'product.template', 'product.category']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
     report_category_field_id = fields.Many2one('ir.model.fields', string='Report Category source field',
-        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+        domain="[('model', 'in', ['product.product', 'product.template', 'product.category']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
     minor_category_field_id = fields.Many2one('ir.model.fields', string='Minor Category source field',
-        domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
+        domain="[('model', 'in', ['product.product', 'product.template', 'product.category']), ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])]", ondelete='set null')
     export_file = fields.Binary(attachment=False, readonly=True, copy=False)
     export_filename = fields.Char(readonly=True, copy=False)
 
@@ -59,14 +60,17 @@ class InventoryPlan(models.Model):
     def _check_mapping(self):
         for plan in self:
             for source in (plan.family_field_id, plan.report_category_field_id, plan.minor_category_field_id):
-                if source and (source.model not in ('product.product', 'product.template') or
+                if source and (source.model not in ('product.product', 'product.template', 'product.category') or
                                source.ttype not in ('char', 'selection', 'many2one', 'many2many')):
-                    raise ValidationError(_('Category sources must be text, selection or relation fields on products.'))
+                    raise ValidationError(_('Category sources must be text, selection or relation fields on products or product categories.'))
 
     def _category_label(self, product, source):
         if not source:
             return ''
-        record = product if source.model == 'product.product' else product.product_tmpl_id
+        record = {'product.product': product, 'product.template': product.product_tmpl_id,
+                  'product.category': product.categ_id}[source.model]
+        if not record:
+            return ''
         # Normal ORM reads preserve field groups and record access; never sudo custom data.
         value = record[source.name]
         if source.ttype in ('many2one', 'many2many'):
@@ -74,6 +78,56 @@ class InventoryPlan(models.Model):
         if source.ttype == 'selection':
             return dict(record._fields[source.name]._description_selection(self.env)).get(value, value) or ''
         return value or ''
+
+    def _ensure_category_mapping(self):
+        self.ensure_one()
+        purposes = ('family', 'report_category', 'minor_category')
+        missing = [key for key in purposes if not self[key + '_field_id']]
+        if not missing:
+            return
+        available = self.env['ir.model.fields'].with_context(lang='en_US').search([
+            ('model', 'in', ['product.product', 'product.template', 'product.category']),
+            ('ttype', 'in', ['char', 'selection', 'many2one', 'many2many'])])
+        candidates = [dict(id=f.id, name=f.name, label=f.field_description, model=f.model) for f in available]
+        mapping = {}
+        errors = []
+        for purpose in missing:
+            chosen, ambiguous = pick_field(candidates, purpose)
+            if chosen:
+                mapping[purpose + '_field_id'] = chosen['id']
+            else:
+                label = purpose.replace('_', ' ').title()
+                details = ', '.join('%s.%s' % (f['model'], f['name']) for f in ambiguous)
+                errors.append('%s: %s' % (label, details or 'no matching existing field found'))
+        if errors:
+            raise ValidationError(_('Please choose the existing source fields in Category Mapping. '
+                'Automatic detection could not resolve:\n%s') % '\n'.join(errors))
+        # Categories do not alter quantities. Preserve the calculated plan and factory edits.
+        super(InventoryPlan, self).write(mapping)
+
+    def _refresh_category_values(self):
+        self.ensure_one()
+        self._ensure_category_mapping()
+        lines = self.line_ids
+        products = lines.product_id.with_company(self.company_id)
+        labels = {product.id: (
+            self._category_label(product, self.family_field_id),
+            self._category_label(product, self.report_category_field_id),
+            self._category_label(product, self.minor_category_field_id),
+        ) for product in products}
+        grouped = defaultdict(list)
+        for line in lines:
+            values = labels[line.product_id.id]
+            if values != (line.family or '', line.report_category or '', line.minor_category or ''):
+                grouped[values].append(line.id)
+        for (family, report, minor), ids in grouped.items():
+            self.env['sansha.inventory.plan.line'].browse(ids).write({
+                'family': family, 'report_category': report, 'minor_category': minor})
+
+    def action_refresh_categories(self):
+        for plan in self:
+            plan._refresh_category_values()
+        return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def action_view_results(self):
         self.ensure_one()
@@ -102,6 +156,7 @@ class InventoryPlan(models.Model):
             raise ValidationError(_('Calculate the plan again before exporting.'))
         if not self.line_ids:
             raise ValidationError(_('There are no result lines to export.'))
+        self._refresh_category_values()
         from .excel_export import build_workbook
         metadata = {'Plan': self.name, 'Company': self.company_id.display_name,
                     'Warehouse': self.warehouse_id.display_name, 'Currency': self.currency_id.name,
@@ -164,7 +219,7 @@ class InventoryPlan(models.Model):
         inputs = {'company_id', 'warehouse_id', 'analysis_start', 'analysis_end', 'horizon',
                   'custom_days', 'forecast_until', 'stock_basis', 'category_id', 'product_ids', 'include_archived',
                   'discount_20_cover', 'discount_30_cover', 'discount_50_cover', 'no_sales_discount',
-                  'family_field_id', 'report_category_field_id', 'minor_category_field_id'}
+                  }
         if inputs.intersection(vals) and 'line_ids' not in vals:
             vals = dict(vals, state='draft')
         return super().write(vals)
@@ -175,6 +230,7 @@ class InventoryPlan(models.Model):
 
     def action_calculate(self):
         for plan in self:
+            plan._ensure_category_mapping()
             today = fields.Date.context_today(plan)
             target = plan._target_date(today)
             if target <= today:

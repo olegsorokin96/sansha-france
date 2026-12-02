@@ -46,3 +46,10 @@ Python syntax, XML parsing, manifest/security reference checks and standalone ca
 
 ## v1.2 — Complete SKU coverage
 All tracked stock product variants in the selected company scope (shared products plus company products) now generate a line, including zero sales and zero stock. Services and non-stock-tracked goods are intentionally excluded. Category / Specific SKUs filters still narrow the scope when selected. Include archived SKUs defaults to enabled for new plans; enable it explicitly on older plans if needed. Archived results are marked in the full Excel and can be filtered in Search Results. Existing factory draft workflow is unchanged: review quantities, particularly archived items, before exporting. Calculation Details shows Analyzed SKUs, which equals saved result lines after recalculation.
+
+## v1.3 — Category detection and Excel formatting
+Existing category fields auto-resolve by exact normalized English label (Family, Report Category / Reporting Category, Minor Category) or matching technical name, including common x_studio fields. Direct product/template sources take priority over product.category sources. Ambiguous matches require explicit Category Mapping. Nothing is guessed from category hierarchy. Missing mappings now produce a clear message instead of silently exporting blank columns. Empty values on mapped products stay blank.
+
+After Upgrade, open the existing calculated plan and click Refresh Categories, or download Excel (refreshes categories too). Factory quantities and notes are preserved. If the mapping cannot resolve, choose the actual source fields under Category Mapping. After changing mappings, click Refresh Categories; quantity calculations and factory edits remain intact.
+
+Excel: whole quantity values use #,##0, fractional values use General without forced decimal separators; numeric values are unchanged. Cost/Price keep two decimals. Only header rows are frozen; columns A/B scroll normally in both data sheets.

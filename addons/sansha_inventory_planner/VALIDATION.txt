@@ -1,2 +1,2 @@
-Passed: Python syntax; XML parsing; manifest data files; 10 independent calculation cases; exporter contract with 28,999 rows using a test double.
+Passed: Python syntax; XML parsing; manifest data files; 10 independent calculation cases; exporter contract with 28,999 rows using a test double; 9 category resolution cases; integer/fractional number formats and no frozen columns.
 Not executed: actual XLSX engine (not installed locally); Odoo installation, ORM tests, browser/UI tests (Odoo runtime not available).

@@ -7,6 +7,10 @@ from ..models.calculation import calculate
 
 @tagged('post_install', '-at_install')
 class TestPlanner(TransactionCase):
+    def _mapping_defaults(self):
+        source = self.env['ir.model.fields']._get('product.template', 'categ_id')
+        return {key: source.id for key in ('family_field_id', 'report_category_field_id', 'minor_category_field_id')}
+
     def test_quantity_examples(self):
         self.assertEqual(calculate(20, 60, 180, 50, 0, 0, 'onhand')['order'], 10)
         self.assertEqual(calculate(20, 60, 180, 50, 20, 0, 'incoming')['order'], 0)
@@ -22,7 +26,7 @@ class TestPlanner(TransactionCase):
         warehouse = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1)
         today = fields.Date.context_today(self.env.user)
         with self.assertRaises(ValidationError), self.cr.savepoint():
-            self.env['sansha.inventory.plan'].create({'warehouse_id': warehouse.id,
+            self.env['sansha.inventory.plan'].create({**self._mapping_defaults(), 'warehouse_id': warehouse.id,
                 'analysis_start': today, 'analysis_end': today - timedelta(days=1)})
 
     def test_export_saved_rows_and_factory_quantity(self):
@@ -32,7 +36,7 @@ class TestPlanner(TransactionCase):
         from xml.etree import ElementTree as ET
         warehouse = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1)
         product = self.env['product.product'].create({'name': '=Safe product name', 'is_storable': True})
-        plan = self.env['sansha.inventory.plan'].create({'warehouse_id': warehouse.id})
+        plan = self.env['sansha.inventory.plan'].create({**self._mapping_defaults(), 'warehouse_id': warehouse.id})
         line = self.env['sansha.inventory.plan.line'].create({'plan_id': plan.id,
             'product_id': product.id, 'product_name': '=Safe product name', 'to_order': 10,
             'factory_qty': 7, 'unit_cost': 2, 'sale_price': 5, 'family': 'Shoes'})
@@ -64,7 +68,7 @@ class TestPlanner(TransactionCase):
             {'name': 'Planner archived empty SKU', 'is_storable': True},
         ])
         products[1].active = False
-        plan = self.env['sansha.inventory.plan'].create({'warehouse_id': warehouse.id,
+        plan = self.env['sansha.inventory.plan'].create({**self._mapping_defaults(), 'warehouse_id': warehouse.id,
             'product_ids': [(6, 0, products.ids)], 'include_archived': True})
         plan.action_calculate()
         self.assertEqual(set(plan.line_ids.product_id.ids), set(products.ids))

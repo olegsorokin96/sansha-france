@@ -26,9 +26,11 @@ def build_workbook(rows, metadata, factory_only=False):
     header = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'bold': True,
         'bg_color': '#192334', 'font_color': '#FFFFFF', 'text_wrap': True, 'valign': 'vcenter'})
     text = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'valign': 'vcenter'})
-    quantity = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': '#,##0.##', 'valign': 'vcenter'})
+    quantity = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': '#,##0', 'valign': 'vcenter'})
+    fractional = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': 'General', 'valign': 'vcenter'})
+    editable_fractional = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': 'General', 'font_color': '#0000FF', 'valign': 'vcenter'})
     money = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': '#,##0.00', 'valign': 'vcenter'})
-    editable = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': '#,##0.##', 'font_color': '#0000FF', 'valign': 'vcenter'})
+    editable = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'num_format': '#,##0', 'font_color': '#0000FF', 'valign': 'vcenter'})
     labels = workbook.add_format({'font_name': 'Arial', 'font_size': 10, 'bold': True, 'valign': 'vcenter'})
 
     def table(name, data, columns):
@@ -45,14 +47,19 @@ def build_workbook(rows, metadata, factory_only=False):
             for col, (_, key, _) in enumerate(columns):
                 value = row.get(key, '')
                 if isinstance(value, (int, float)):
-                    fmt = money if key in ('cost', 'price') else editable if key == 'factory_qty' else quantity
+                    if key in ('cost', 'price'):
+                        fmt = money
+                    elif key == 'factory_qty':
+                        fmt = editable if float(value).is_integer() else editable_fractional
+                    else:
+                        fmt = quantity if float(value).is_integer() else fractional
                     sheet.write_number(row_idx, col, value, fmt)
                 else:
                     # Explicit string writes preserve leading zeros and neutralise formulas.
                     sheet.write_string(row_idx, col, str(value or ''), text)
         last = 4 + len(data)
         sheet.autofilter(4, 0, last, len(columns) - 1)
-        sheet.freeze_panes(5, 2)
+        sheet.freeze_panes(5, 0)
         sheet.set_landscape()
         sheet.set_paper(9)
         sheet.fit_to_pages(1, 0)
@@ -82,7 +89,7 @@ def build_workbook(rows, metadata, factory_only=False):
         'Factory Order is a draft for review; no purchase order is created or sent.',
         'Factory quantities default to To order; edit quantities and notes in Odoo before export or in Excel after export.',
         'Cost is company product cost. Price is the product sales price, not a negotiated supplier or customer pricelist price.',
-        'Blank category labels mean no source field was configured or the product field was empty.',
+        'Category fields are resolved before export. Blank category values mean that the mapped source field is empty on that product.',
         'Forecasted mode: On Hand + Incoming - max(Expected demand, Outgoing).',
         'Special orders remain in historical sales. Sales history is completed customer deliveries less returns.',
         'Factory Order deliberately omits internal cost and retail price. They appear in Inventory Analysis.',

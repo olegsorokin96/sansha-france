@@ -30,6 +30,7 @@
           <button name="action_view_results" type="object" string="Search Results" invisible="state != 'calculated'" />
           <button name="action_export_excel" type="object" string="Download Excel" invisible="state != 'calculated'" />
           <button name="action_export_factory" type="object" string="Download Factory Order" invisible="state != 'calculated'" />
+          <button name="action_refresh_categories" type="object" string="Refresh Categories" invisible="state != 'calculated'" />
         </header>
         <sheet>
           <div class="d-flex align-items-center gap-4 mb-4">
@@ -138,13 +139,13 @@
               <p>History dates are inclusive. Planning runs from today up to, but excluding, the selected end date. Incoming/outgoing are cut off at the start of that end date. Quantities are in the product stock unit. Order quantity is rounded up to its unit precision. Cost estimates use company product cost, not supplier quotation prices.</p>
             </page>
             <page string="Category Mapping">
-              <p>Select your existing product fields once per plan, then recalculate. No custom technical names are assumed. Cost uses company product cost; Price uses the product sales price.</p>
               <group>
                 <field name="family_field_id" options="{'no_create': True, 'no_open': True}" />
                 <field name="report_category_field_id" options="{'no_create': True, 'no_open': True}" />
                 <field name="minor_category_field_id" options="{'no_create': True, 'no_open': True}" />
               </group>
-              <p>Existing plans must be recalculated after upgrading to populate prices, category snapshots and factory quantities.</p>
+              <p>Existing Family, Report Category and Minor Category fields are detected automatically by English label or technical name. Explicit mappings take priority. If detection is missing or ambiguous, select the correct source fields here. Products, product templates and product categories are supported.</p>
+              <p>Refresh Categories updates existing result labels without resetting factory quantities or notes. Excel export also refreshes category values automatically. Empty source values remain blank.</p>
             </page>
           </notebook>
         </sheet>
