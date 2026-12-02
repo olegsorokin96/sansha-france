@@ -147,3 +147,37 @@ class TestWork(TestCampaign):
         self.assertNotIn(entry, model.search([('priority', '!=', score)]))
         self.assertFalse(model.search([('priority', 'in', OrderedSet())]))
         self.assertIn(entry, model.search([('priority', '>=', score)]))
+
+    def test_account_summary_accepts_false_category_display_name(self):
+        from unittest.mock import patch
+        self.sale(self.p1,self.other)
+        category=self.env['product.category'].create({'name':'Known additional category'})
+        extra=self.env['product.product'].create({'name':'Known additional product','type':'consu','categ_id':category.id,'list_price':10})
+        self.sale(self.p1,extra)
+        entry=self.entry()
+        self.assertTrue(entry)
+        model=type(self.env['product.category'])
+        original=model._compute_display_name
+        category_id=self.other_cat.id
+        def compute_names(records):
+            original(records)
+            for record in records:
+                if record.id==category_id:
+                    record.display_name=False
+        try:
+            with patch.object(model,'_compute_display_name',compute_names):
+                self.env['product.category'].invalidate_model(['display_name'])
+                entry.invalidate_recordset()
+                html=entry.purchase_overview
+                self.assertIn('Unclassified category',html)
+        finally:
+            self.env['product.category'].invalidate_model(['display_name'])
+
+    def test_purchase_summary_keeps_html_escaping(self):
+        from markupsafe import Markup
+        from ..work_core import purchase_breakdown
+        row=purchase_breakdown([{'category_id':1,'category_label':'<script>bad</script>',
+            'uom_id':1,'uom_label':'<b>unit</b>','quantity':1}])[0]
+        html=str(Markup('<li>{}: {} {}</li>').format(*row))
+        self.assertNotIn('<script>',html)
+        self.assertIn('&lt;script&gt;',html)

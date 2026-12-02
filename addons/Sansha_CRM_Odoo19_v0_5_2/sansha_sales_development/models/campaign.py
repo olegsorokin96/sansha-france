@@ -36,7 +36,7 @@ class Campaign(models.Model):
     category_source = fields.Selection([('report', 'Product Classification (custom field)'), ('standard', 'Odoo Product Category')], required=True, default='report')
     report_field_id = fields.Many2one('ir.model.fields', ondelete='set null', string='Product Classification Field', default=lambda self: self._default_report_field(), domain="[('model', 'in', ['product.product', 'product.template']), ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)]")
     report_category_ids = fields.Many2many('sansha.report.category', string='Classification Values')
-    exclude_unclassified = fields.Boolean(default=True, help='Exclude customer accounts with a purchased product whose report category is blank. Prevents false negatives.')
+    exclude_unclassified = fields.Boolean(default=False, help='Legacy compatibility field. Blank classification values no longer exclude customer accounts, even if an old campaign saved this flag as true.')
     category_ids = fields.Many2many('product.category', string='Odoo Product Categories')
     include_children = fields.Boolean(default=True, string='Include Subcategories')
     selection_mode = fields.Selection([('none', 'Bought none of the selected categories'), ('missing', 'Missing at least one selected category')], required=True, default='none')
@@ -82,7 +82,7 @@ class Campaign(models.Model):
             raise AccessError(_('Only a Sales Development manager can run or configure a campaign.'))
 
     def write(self, vals):
-        locked = {'company_id', 'date_from', 'date_to', 'timezone', 'category_ids', 'include_children', 'selection_mode', 'activity_scope', 'customer_type_ids', 'country_ids', 'salesperson_ids', 'customer_ids', 'include_unreferenced', 'category_source', 'report_field_id', 'report_category_ids', 'exclude_unclassified'}
+        locked = {'company_id', 'date_from', 'date_to', 'timezone', 'category_ids', 'include_children', 'selection_mode', 'activity_scope', 'customer_type_ids', 'country_ids', 'salesperson_ids', 'customer_ids', 'include_unreferenced', 'category_source', 'report_field_id', 'report_category_ids'}
         if locked.intersection(vals) and any(c.generated_at for c in self):
             raise UserError(_('Audience settings are frozen after generation. Duplicate the campaign for a new selection; history is preserved.'))
         vals = dict(vals)
@@ -311,8 +311,8 @@ class Campaign(models.Model):
             if not self.include_unreferenced and not data['has_sales'] and not any((p.ref or '').strip() or p.customer_rank > 0 for p in members):
                 continue
             eligible, missing = select_customer(self._selected_categories().ids, data['purchased'], data['has_sales'], self.selection_mode, self.activity_scope)
-            if self.activity_scope != 'inactive' and self.category_source == 'report' and self.exclude_unclassified and data['unclassified']:
-                eligible = False
+            # Blank classifications do not match a selected value and never
+            # exclude the customer. Known purchases still control eligibility.
             if not eligible:
                 continue
             eligible_ids.add(key)
@@ -328,7 +328,8 @@ class Campaign(models.Model):
         if vals_list:
             self.env['sansha.crm.opportunity'].create(vals_list)
         existing.filtered(lambda r: r.account_key not in eligible_ids).write({'eligible': False})
-        audience_note = _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s eligible. Positive confirmed order lines; no quotations, cancellations or down payments. Returns and POS are not included in this version. Accounts with unclassified purchased products: %(unknown)s.', checked=len(groups), eligible=len(eligible_ids), unknown=sum(bool(d['unclassified']) for d in results.values()))
+        unknown_codes = sum(any(results[p.id]['unclassified'] for p in members) for members in groups.values())
+        audience_note = _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s eligible. Positive confirmed order lines; no quotations, cancellations or down payments. Returns and POS are not included. Blank classification values do not exclude customers. Customer codes/accounts with unclassified purchased products: %(unknown)s (informational only).', checked=len(groups), eligible=len(eligible_ids), unknown=unknown_codes)
         if self.activity_scope == 'inactive':
             audience_note = _('Checked %(checked)s distinct customer codes/accounts; %(eligible)s had no confirmed Sales Orders in the selected period. Categories are not used. Quotations, cancelled orders and POS are not included.', checked=len(groups), eligible=len(eligible_ids))
         self.write({'state': 'running', 'generated_at': fields.Datetime.now(), 'audience_note': audience_note})

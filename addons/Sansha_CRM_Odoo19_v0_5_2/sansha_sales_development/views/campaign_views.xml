@@ -51,7 +51,6 @@
               <field name="category_source" readonly="generated_at" />
               <field name="report_field_id" options="{'no_create': True}" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
               <field name="report_category_ids" options="{'no_create': True}" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
-              <field name="exclude_unclassified" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
               <field name="category_ids" widget="many2many_tags" invisible="category_source != 'standard'" readonly="generated_at" />
               <field name="include_children" invisible="category_source != 'standard'" readonly="generated_at" />
               <field name="selection_mode" readonly="generated_at" />

@@ -55,3 +55,26 @@ def matches_search(actual, operator, value):
     if operator == '<':
         return actual < value
     raise ValueError('Unsupported filter operator: %s' % operator)
+
+
+def purchase_breakdown(lines):
+    """Group by actual category/UoM identities; missing display names are safe.
+
+    Never compare Odoo False with text, and never merge different units just
+    because their translated/display names are identical or missing.
+    """
+    groups = {}
+    def label(value, fallback):
+        return str(value).strip() if value is not None and value is not False and str(value).strip() else fallback
+    for line in lines:
+        key = (line['category_id'] or 0, line['uom_id'] or 0)
+        category = label(line['category_label'], 'Unclassified category')
+        unit = label(line['uom_label'], 'Unspecified unit')
+        if key not in groups:
+            groups[key] = [category, 0, unit]
+        row = groups[key]
+        row[1] += line['quantity']
+        if row[0] == 'Unclassified category' and category != row[0]: row[0] = category
+        if row[2] == 'Unspecified unit' and unit != row[2]: row[2] = unit
+    keys = sorted(groups, key=lambda key: (groups[key][0].casefold(), groups[key][2].casefold(), key))
+    return [tuple(groups[key]) for key in keys]

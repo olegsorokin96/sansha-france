@@ -2,7 +2,7 @@ from datetime import timedelta
 from markupsafe import Markup
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
-from ..work_core import queue_state, priority_score, search_values, matches_search
+from ..work_core import queue_state, priority_score, search_values, matches_search, purchase_breakdown
 from .opportunity import MANAGER, TERMINAL
 
 RESULTS = [('no_answer', 'No answer'), ('interested', 'Interested'), ('catalog', 'Requested catalogue'),
@@ -176,11 +176,15 @@ class Opportunity(models.Model):
                 fields.Date.context_today(rec), rec.has_other_sales,
                 bool(rec.missing_category_ids or rec.missing_report_category_ids))
             rec.priority, rec.priority_reason = score, '; '.join(reasons) or _('Standard priority')
-            categories = {}
-            for line in confirmed.order_line.filtered(lambda l: not l.display_type and not l.is_downpayment and l.product_uom_qty > 0):
-                k = (line.product_id.categ_id.display_name, line.product_uom_id.display_name)
-                categories[k] = categories.get(k, 0) + line.product_uom_qty
-            rows = [Markup('<li>{}: {} {}</li>').format(cat, qty, unit) for (cat, unit), qty in sorted(categories.items())]
+            lines = confirmed.order_line.filtered(lambda l: not l.display_type and not l.is_downpayment and l.product_uom_qty > 0)
+            breakdown = purchase_breakdown({
+                'category_id': line.product_id.categ_id.id,
+                'category_label': line.product_id.categ_id.display_name,
+                'uom_id': line.product_uom_id.id,
+                'uom_label': line.product_uom_id.display_name,
+                'quantity': line.product_uom_qty,
+            } for line in lines)
+            rows = [Markup('<li>{}: {} {}</li>').format(cat, qty, unit) for cat, qty, unit in breakdown]
             rec.purchase_overview = Markup('<p>Confirmed Sales Orders; all dates. Totals include taxes, exclude cancelled orders, returns and POS. Only orders permitted by your Odoo access are shown.</p><ul>{}</ul>').format(Markup('').join(rows))
 
     def action_log_contact(self):

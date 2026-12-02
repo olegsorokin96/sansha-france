@@ -1,3 +1,9 @@
+# Sansha CRM v0.5.2 — current release
+
+Version 19.0.3.0.2. Fixes purchase summary sorting for False/None/empty display names, grouping quantities by category/UoM identities. Blank product classifications no longer exclude customer accounts. The legacy exclude_unclassified field remains for upgrade compatibility but is ignored and removed from the form. Known selected-category purchases still determine eligibility. Data-quality counts now use distinct account codes.
+
+Re-run Find Customers on an existing open campaign after upgrading to apply the rule. Existing history is preserved. See ../HOTFIX_v0_5_2_RU.md. 115 local checks pass; native Odoo tests are provided but not executed here.
+
 # Sansha CRM v0.5.1 — product classifications
 
 Version 19.0.3.0.1. Automatically loads classification values for Report Category, Family, Minor Category or another supported stored product field. Variant/template sources and char/selection/many2one types use the same existing audience engine. Clears incompatible draft selections on source changes; keeps generated campaign settings locked. Technical field/model IDs are unchanged for upgrade compatibility.

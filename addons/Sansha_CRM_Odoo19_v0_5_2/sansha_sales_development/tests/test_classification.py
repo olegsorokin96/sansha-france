@@ -57,3 +57,24 @@ class TestClassification(TestCampaign):
         campaign.report_category_ids=[Command.set(category.ids)]
         campaign.action_generate()
         self.assertFalse(campaign.opportunity_ids.filtered(lambda r:r.account_key=='code:W-SD-001'))
+
+    def test_blank_family_does_not_exclude_even_with_legacy_flag(self):
+        self.other.write({'x_sd_test_family':False})
+        self.sale(self.p2,self.other)
+        campaign=self.campaign(category_source='report',report_field_id=self.family_field.id,
+            category_ids=[Command.clear()],exclude_unclassified=True,activity_scope='active')
+        category=self.env['sansha.report.category'].search([('source_field_id','=',self.family_field.id),('name','=','Duval')])
+        campaign.report_category_ids=[Command.set(category.ids)]
+        campaign.action_generate()
+        self.assertTrue(campaign.opportunity_ids.filtered(lambda r:r.account_key=='code:W-SD-001'))
+
+    def test_blank_minor_does_not_hide_known_selected_purchase(self):
+        self.other.write({'x_sd_test_minor':False})
+        self.sale(self.p1,self.other)
+        self.sale(self.p2,self.tights)
+        campaign=self.campaign(category_source='report',report_field_id=self.minor_field.id,
+            category_ids=[Command.clear()],exclude_unclassified=True,activity_scope='active')
+        category=self.env['sansha.report.category'].search([('source_field_id','=',self.minor_field.id),('name','=','Competition')])
+        campaign.report_category_ids=[Command.set(category.ids)]
+        campaign.action_generate()
+        self.assertFalse(campaign.opportunity_ids.filtered(lambda r:r.account_key=='code:W-SD-001'))
