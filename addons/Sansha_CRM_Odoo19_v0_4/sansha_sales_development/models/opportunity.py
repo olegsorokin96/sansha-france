@@ -96,7 +96,7 @@ class Opportunity(models.Model):
         if {'campaign_id', 'partner_id', 'account_key'}.intersection(vals):
             raise UserError(_('Customer and campaign are fixed. Create another follow-up instead.'))
         if not self.env.user.has_group(MANAGER):
-            allowed = {'stage', 'email_to', 'language', 'subject', 'body', 'note', 'next_action_date'}
+            allowed = {'stage', 'email_to', 'language', 'subject', 'body', 'note', 'next_action_date', 'next_activity_type_id', 'refusal_reason', 'attribution', 'attribution_note', 'attributed_order_id'}
             if set(vals) - allowed:
                 raise AccessError(_('This field may only be changed by a Sales Development manager.'))
         if vals.get('stage') == 'ready':
@@ -106,24 +106,25 @@ class Opportunity(models.Model):
         if vals.get('stage') == 'sent' and any(r.stage != 'sent' for r in self):
             raise UserError(_('Use Mark as Sent Manually to record an email snapshot.'))
         result = super().write(vals)
-        if {'stage', 'next_action_date', 'eligible', 'purchase_detected'}.intersection(vals):
+        if {'stage', 'next_action_date', 'eligible', 'purchase_detected', 'next_activity_type_id'}.intersection(vals):
             self._sync_activity()
         return result
 
     def _sync_activity(self):
         activity_type = self.env.ref('sansha_sales_development.activity_followup')
         for rec in self:
-            owned = rec.activity_ids.filtered(lambda a: a.activity_type_id == activity_type)
+            owned = rec.activity_ids.filtered(lambda a: a.sd_managed or a.activity_type_id == activity_type)
             if not rec.user_id or not rec.user_id.has_group('sansha_sales_development.group_user') or not rec.eligible or rec.purchase_detected or rec.stage in TERMINAL or not rec.next_action_date or rec.campaign_id.state == 'closed':
                 owned.unlink()
                 continue
             values = {'user_id': rec.user_id.id, 'date_deadline': rec.next_action_date,
-                      'summary': _('Customer follow-up: %s', rec.campaign_id.name)}
+                      'summary': _('Customer follow-up: %s', rec.campaign_id.name), 'sd_managed': True,
+                      'activity_type_id': (rec.next_activity_type_id or activity_type).id}
             if owned:
                 owned[:1].write(values)
                 owned[1:].unlink()
             else:
-                rec.activity_schedule('sansha_sales_development.activity_followup', **values)
+                rec.activity_schedule(**values)
 
     def action_prepare_draft(self):
         for rec in self:

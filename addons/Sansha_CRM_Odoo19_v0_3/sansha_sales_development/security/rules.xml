@@ -1,7 +1,0 @@
-<odoo>
-  <record id="rule_campaign_company" model="ir.rule"><field name="name">Development campaigns: allowed companies</field><field name="model_id" ref="model_sansha_crm_campaign"/><field name="domain_force">[('company_id', 'in', company_ids)]</field></record>
-  <record id="rule_template_company" model="ir.rule"><field name="name">Development templates: allowed companies</field><field name="model_id" ref="model_sansha_crm_template"/><field name="domain_force">[('company_id', 'in', company_ids)]</field></record>
-  <record id="rule_opportunity_company" model="ir.rule"><field name="name">Development follow-ups: allowed companies</field><field name="model_id" ref="model_sansha_crm_opportunity"/><field name="domain_force">[('company_id', 'in', company_ids)]</field></record>
-  <record id="rule_opportunity_user" model="ir.rule"><field name="name">Development employees: own customers</field><field name="model_id" ref="model_sansha_crm_opportunity"/><field name="groups" eval="[(4, ref('group_user'))]"/><field name="domain_force">[('user_id', '=', user.id)]</field></record>
-  <record id="rule_opportunity_manager" model="ir.rule"><field name="name">Development managers: all customers</field><field name="model_id" ref="model_sansha_crm_opportunity"/><field name="groups" eval="[(4, ref('group_manager'))]"/><field name="domain_force">[(1, '=', 1)]</field></record>
-</odoo>

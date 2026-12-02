@@ -1,0 +1,18 @@
+<odoo>
+  <menuitem id="menu_root" name="Sansha CRM" web_icon="sansha_sales_development,static/description/icon_square.svg" sequence="45" groups="sansha_sales_development.group_user" />
+  <menuitem id="menu_my_tasks" parent="menu_root" name="My Customer Tasks" action="action_my_opportunities" sequence="10" />
+  <menuitem id="menu_campaigns" parent="menu_root" name="Campaigns" action="action_campaigns" sequence="20" />
+  <menuitem id="menu_followups" parent="menu_root" name="All Follow-ups" action="action_opportunities" sequence="30" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_unassigned" parent="menu_root" name="Unassigned" action="action_unassigned" sequence="40" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_types" parent="menu_root" name="Customer Code Types" action="action_customer_types" sequence="90" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_work_queue" parent="menu_root" name="My Work Queue" action="action_work_queue" sequence="5" />
+  <menuitem id="menu_manager_overview" parent="menu_root" name="Manager Overview" action="action_manager_overview" sequence="6" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_commitments" parent="menu_root" name="Promises and Requests" action="action_commitments" sequence="50" />
+  <menuitem id="menu_discounts" parent="menu_root" name="Discount Approvals" action="action_discounts" sequence="60" />
+  <menuitem id="menu_contact_results" parent="menu_root" name="Contact Results" action="action_contact_report" sequence="70" groups="sansha_sales_development.group_manager" />
+  <menuitem id="menu_queue_all" parent="menu_work_queue" name="All My Work" action="action_work_queue" sequence="1" />
+  <menuitem id="menu_queue_overdue" parent="menu_work_queue" name="Overdue" action="action_queue_overdue" sequence="2" />
+  <menuitem id="menu_queue_today" parent="menu_work_queue" name="Today" action="action_queue_today" sequence="3" />
+  <menuitem id="menu_queue_week" parent="menu_work_queue" name="Next 7 Days" action="action_queue_week" sequence="4" />
+  <menuitem id="menu_queue_missing" parent="menu_work_queue" name="No Next Action" action="action_queue_missing" sequence="5" />
+</odoo>

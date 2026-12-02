@@ -1,0 +1,9 @@
+<odoo>
+<record id="view_contact_wizard_form" model="ir.ui.view"><field name="name">sansha.crm.contact.wizard.form</field><field name="model">sansha.crm.contact.wizard</field><field name="arch" type="xml">
+<form string="Log Contact"><group><field name="opportunity_id"/><field name="warning" readonly="1" invisible="not warning"/></group>
+<group><field name="channel"/><field name="outcome"/><field name="refusal_reason" invisible="outcome != 'declined'" required="outcome == 'declined'"/></group>
+<field name="note" placeholder="What did the customer say? What did you agree?"/>
+<group><field name="complete_activity_ids" widget="many2many_tags" domain="[('res_model', '=', 'sansha.crm.opportunity'), ('res_id', '=', opportunity_id)]" options="{'no_create': True}"/>
+<field name="schedule_next"/><field name="next_date" invisible="not schedule_next" required="schedule_next"/><field name="next_type_id" invisible="not schedule_next" options="{'no_create': True}"/></group>
+<footer><button name="action_save" type="object" string="Save Contact" class="btn-primary"/><button string="Cancel" special="cancel"/></footer></form>
+</field></record></odoo>

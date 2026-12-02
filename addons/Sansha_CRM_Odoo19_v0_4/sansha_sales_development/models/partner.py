@@ -31,6 +31,16 @@ class ResPartner(models.Model):
                 before = ', '.join(sorted(set(old[p.id] for p in (record.member_partner_ids | record.partner_id) if p.id in old)))
                 record.message_post(body=_('Customer ownership updated from %(old)s to %(new)s. All source records and campaign history remain.', old=before, new=record.user_id.display_name or _('Unassigned')), subtype_xmlid='mail.mt_note')
             records._sync_activity()
+            for record in records:
+                pending = record.activity_ids.filtered(lambda a: not a.sd_managed)
+                if pending:
+                    pending.write({'user_id': record.user_id.id or self.env.uid})
+            commitments = self.env['sansha.crm.commitment'].search([('opportunity_id', 'in', records.ids)])
+            commitments._sync_tasks()
+            for commitment in commitments:
+                manual = commitment.activity_ids.filtered(lambda a: not a.sd_managed)
+                if manual:
+                    manual.write({'user_id': commitment.user_id.id or self.env.uid})
         return result
 
     def action_sd_opportunities(self):
@@ -41,3 +51,16 @@ class ResPartner(models.Model):
         action['domain'] = [('account_key', '=', key)]
         action['context'] = {}
         return action
+
+    def action_sd_all_orders(self):
+        self.ensure_one()
+        if not self.env.user.has_group('sansha_sales_development.group_user'):
+            raise AccessError(_('Sansha CRM access is required.'))
+        self.check_access('read')
+        partner = self.commercial_partner_id
+        candidates = self.env['res.partner'].with_context(active_test=False).search([
+            ('ref', '!=', False), ('company_id', 'in', [False] + self.env.companies.ids)]) if partner.ref and partner.ref.strip() else partner
+        members = candidates.filtered(lambda p: p.commercial_partner_id == p and (p.ref or '').strip().upper() == partner.ref.strip().upper()) if partner.ref and partner.ref.strip() else partner
+        return {'type': 'ir.actions.act_window', 'name': _('Customer Orders — All Dates'), 'res_model': 'sale.order',
+            'view_mode': 'list,form', 'domain': [('company_id', 'in', self.env.companies.ids),
+                ('partner_id.commercial_partner_id', 'in', members.ids)], 'context': {'create': False}}

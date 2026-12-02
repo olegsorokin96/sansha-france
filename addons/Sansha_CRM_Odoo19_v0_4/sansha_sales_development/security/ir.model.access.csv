@@ -10,3 +10,11 @@ access_opportunity_manager,Followup manager,model_sansha_crm_opportunity,group_m
 access_assignment_manager,Assignment manager,model_sansha_crm_assignment,group_manager,1,1,1,1
 access_report_category_user,Report category user,model_sansha_report_category,group_user,1,0,0,0
 access_report_category_manager,Report category manager,model_sansha_report_category,group_manager,1,1,1,0
+access_contact_user,contact user,model_sansha_crm_contact,group_user,1,0,1,0
+access_contact_manager,contact manager,model_sansha_crm_contact,group_manager,1,0,1,1
+access_commitment_user,commitment user,model_sansha_crm_commitment,group_user,1,1,1,0
+access_commitment_manager,commitment manager,model_sansha_crm_commitment,group_manager,1,1,1,1
+access_discount_user,discount user,model_sansha_crm_discount,group_user,1,1,1,0
+access_discount_manager,discount manager,model_sansha_crm_discount,group_manager,1,1,1,1
+access_contact_wizard_user,Log contact wizard,model_sansha_crm_contact_wizard,group_user,1,1,1,1
+access_dashboard_manager,Manager overview,model_sansha_crm_dashboard,group_manager,1,1,1,1

@@ -1,3 +1,15 @@
+# Sansha CRM v0.4 — team workspace
+
+Version 19.0.2.0.0. Supersedes v0.3 while keeping the technical addon name and existing campaign records.
+
+Adds team overview with drilldowns and weekly contact results; employee work queue; structured Log Contact and next actions; all-date code-based Sales Order and contact history; recent-contact warnings; explainable priority filter; explicit order attribution; reassignment of pending activities; discount approval records; promises, stock requests and seasonal reminders. Saved campaign scenarios and contact restrictions are intentionally excluded.
+
+No emails are sent automatically. Discount approvals do not change Sales Orders or create coupons. Stock checks do not reserve stock. The daily scheduled check is disabled until configured with an authorized manager user. Existing Sales ACLs and company rules apply to historical orders.
+
+See ../START_HERE_RU.md for installation, employee/manager workflows, metric definitions and staging acceptance steps. See ../VALIDATION_REPORT.md for checks actually run. Native Odoo tests have been added but are not yet executed.
+
+## Earlier release documentation (v0.3)
+
 # Sansha CRM — Odoo 19.0, first test release
 
 Version: `19.0.1.2.0`. This is source code for a native Odoo add-on, not an installed service.

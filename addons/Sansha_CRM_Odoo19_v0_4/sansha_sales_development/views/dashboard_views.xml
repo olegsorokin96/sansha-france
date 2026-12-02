@@ -1,0 +1,15 @@
+<odoo>
+<record id="view_dashboard_list" model="ir.ui.view"><field name="name">sansha.crm.dashboard.list</field><field name="model">sansha.crm.dashboard</field><field name="arch" type="xml">
+<list create="false" edit="false" delete="false" decoration-danger="overdue &gt; 0">
+<header><button name="action_refresh" type="object" string="Refresh Overview" display="always"/></header>
+<field name="name"/><field name="customer_count"/><field name="followup_count"/><field name="overdue"/><field name="today"/><field name="week"/><field name="missing"/>
+<field name="completed_tasks_week"/><field name="contacts_week"/><field name="customers_week" optional="show"/><field name="new_orders"/><field name="related_orders" optional="hide"/><field name="overdue_promises" optional="show"/><field name="pending_discounts" optional="show"/><field name="generated_at" optional="hide"/>
+<button name="action_overdue" type="object" string="Overdue" icon="fa-clock-o"/><button name="action_today" type="object" string="Today"/>
+<button name="action_missing" type="object" string="No next action"/><button name="action_orders" type="object" string="Orders"/>
+</list></field></record>
+<record id="view_dashboard_form" model="ir.ui.view"><field name="name">sansha.crm.dashboard.form</field><field name="model">sansha.crm.dashboard</field><field name="arch" type="xml">
+<form create="false" edit="false" delete="false"><header><button name="action_refresh" type="object" string="Refresh Overview"/><button name="action_all" type="object" string="Open Follow-ups"/><button name="action_commitments" type="object" string="Commitments"/></header><sheet>
+<h1><field name="name"/></h1><group><field name="generated_at"/><field name="company_ids" widget="many2many_tags"/><field name="customer_count"/><field name="followup_count"/><field name="overdue"/><field name="today"/><field name="week"/><field name="missing"/><field name="completed_tasks_week"/><field name="contacts_week"/><field name="customers_week"/><field name="new_orders"/><field name="related_orders"/><field name="overdue_promises"/><field name="pending_discounts"/></group><field name="weekly_summary"/></sheet></form>
+</field></record>
+<record id="action_manager_overview" model="ir.actions.server"><field name="name">Manager Overview</field><field name="model_id" ref="model_sansha_crm_dashboard"/><field name="state">code</field><field name="code">action = model.action_open_dashboard()</field></record>
+</odoo>
