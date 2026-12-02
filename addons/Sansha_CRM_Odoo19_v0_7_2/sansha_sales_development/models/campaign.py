@@ -72,7 +72,7 @@ class Campaign(models.Model):
                 raise ValidationError(_('Enter a valid timezone, for example Europe/Paris.'))
             if rec.followup_days < 0:
                 raise ValidationError(_('Follow-up days cannot be negative.'))
-            if rec.activity_scope != 'inactive' and rec.report_field_id and (rec.report_field_id.model not in ('product.product', 'product.template') or rec.report_field_id.ttype not in ('char', 'selection', 'many2one') or not rec.report_field_id.store):
+            if rec.activity_scope != 'inactive' and rec.report_field_id and (rec.report_field_id.sudo().model not in ('product.product', 'product.template') or rec.report_field_id.sudo().ttype not in ('char', 'selection', 'many2one') or not rec.report_field_id.sudo().store):
                 raise ValidationError(_('Choose a stored product text, selection or many-to-one field.'))
             if rec.activity_scope != 'inactive' and rec.report_category_ids.filtered(lambda c: c.source_field_id != rec.report_field_id):
                 raise ValidationError(_('Selected classification values must belong to the configured product field.'))
@@ -116,7 +116,7 @@ class Campaign(models.Model):
 
     @api.model
     def _default_report_field(self):
-        found = self.env['ir.model.fields'].with_context(lang='en_US').search([
+        found = self.env['ir.model.fields'].sudo().with_context(lang='en_US').search([
             ('model', 'in', ['product.product', 'product.template']),
             ('field_description', '=ilike', 'Report Category'),
             ('ttype', 'in', ['char', 'selection', 'many2one']), ('store', '=', True)])
@@ -137,6 +137,7 @@ class Campaign(models.Model):
         labels never share an audience selection record.
         """
         self._manager()
+        field = field.sudo()
         field.ensure_one()
         if (field.model not in ('product.product', 'product.template') or
             field.ttype not in ('char', 'selection', 'many2one') or not field.store):
@@ -197,7 +198,7 @@ class Campaign(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': _('Classification values loaded'),
             'message': _('%(added)s new values added; %(total)s non-empty values found for %(field)s. Select the values for this campaign.',
-                         added=added, total=total, field=self.report_field_id.field_description),
+                         added=added, total=total, field=self.report_field_id.sudo().field_description),
             'type': 'success' if total else 'warning', 'sticky': not bool(total)}}
 
     def _ensure_no_order_templates(self):

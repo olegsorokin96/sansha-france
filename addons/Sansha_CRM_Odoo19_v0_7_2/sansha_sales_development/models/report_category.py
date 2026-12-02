@@ -5,6 +5,8 @@ from odoo.exceptions import UserError
 
 def report_value(product, field):
     """Return a stable category key and display label; never execute user expressions."""
+    # Elevate metadata only; product values retain the caller permissions.
+    field = field.sudo()
     record = product.product_tmpl_id if field.model == 'product.template' else product
     value = record[field.name]
     if not value:

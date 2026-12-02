@@ -29,6 +29,7 @@ class Product:
 class Field:
     def __init__(self,id,name,kind='char',model='product.product'):
         self.id,self.name,self.ttype,self.model,self.store=id,name,kind,model,True
+    def sudo(self):return self
     def ensure_one(self):pass
 class Catalog:
     def __init__(self):self.rows=[]

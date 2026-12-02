@@ -281,8 +281,13 @@ class Contact(models.Model):
 
     def _record_completed_tasks(self, count):
         self.ensure_one()
+        self.check_access('read')
         followup_access(self.opportunity_id)
-        return super().write({'completed_task_count': count})
+        if type(count) is not int or count < 0:
+            raise ValidationError(_('Invalid completed activity count.'))
+        # Private, non-RPC bookkeeping after authorized activity completion.
+        # Keep audit rows immutable to users; elevate only this fixed field.
+        return super(Contact, self.sudo()).write({'completed_task_count': count})
 
     def _delete_with_followups(self):
         if not self.env.user.has_group(MANAGER):

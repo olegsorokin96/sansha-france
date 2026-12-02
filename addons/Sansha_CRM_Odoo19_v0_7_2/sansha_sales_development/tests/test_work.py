@@ -13,6 +13,16 @@ class TestWork(TestCampaign):
         campaign.action_generate()
         return campaign.opportunity_ids.filtered(lambda r: r.account_key == 'code:W-SD-001')
 
+    def test_employee_loads_purchase_overview_without_metadata_acl(self):
+        entry = self.entry().with_user(self.employee)
+        self.assertFalse(self.env['ir.model.fields'].with_user(self.employee).has_access('read'))
+        self.assertTrue(entry.purchase_overview)
+        entry.campaign_id._default_family_field()
+        entry.campaign_id._default_report_field()
+        self.assertIsInstance(entry.campaign_id.report_field_label, str)
+        self.assertIsInstance(entry.campaign_id.purchase_family_field_label, str)
+        self.env['sansha.crm.campaign'].with_user(self.employee).get_view(view_type='form')
+
     def test_all_dates_and_duplicate_order_history(self):
         old = self.sale(self.p2, self.other, dt='2024-01-15 12:00:00')
         quotation = self.sale(self.p1, self.other, confirmed=False, dt='2025-01-15 12:00:00')
@@ -35,6 +45,23 @@ class TestWork(TestCampaign):
         self.assertEqual(entry.stage, 'interested')
         self.assertEqual(entry.activity_ids.filtered('sd_managed').date_deadline, day)
         self.assertEqual(entry.activity_ids.filtered('sd_managed').activity_type_id, self.env.ref('mail.mail_activity_data_call'))
+
+    def test_log_contact_with_completed_activity_keeps_history_immutable(self):
+        entry = self.entry()
+        activity = entry.activity_ids[:1]
+        self.assertTrue(activity)
+        wizard = self.env['sansha.crm.contact.wizard'].with_user(self.employee).create({
+            'opportunity_id': entry.id, 'note': 'Completed call',
+            'complete_activity_ids': [Command.set(activity.ids)], 'schedule_next': False})
+        wizard.action_save()
+        contact = entry.contact_ids.with_user(self.employee)
+        self.assertEqual(contact.completed_task_count, 1)
+        self.assertEqual(contact.author_id, self.employee)
+        self.assertFalse(activity.exists())
+        with self.assertRaises(AccessError):
+            contact.write({'note': 'Rewrite history'})
+        with self.assertRaises(AccessError):
+            contact.with_user(self.other_employee)._record_completed_tasks(1)
 
     def test_cannot_complete_another_customers_activity(self):
         entry = self.entry()

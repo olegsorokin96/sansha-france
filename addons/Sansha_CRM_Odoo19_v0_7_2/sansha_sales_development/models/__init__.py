@@ -13,3 +13,4 @@ from . import correspondence
 
 from . import purchase_summary
 from . import customer_hub
+from . import metadata_labels

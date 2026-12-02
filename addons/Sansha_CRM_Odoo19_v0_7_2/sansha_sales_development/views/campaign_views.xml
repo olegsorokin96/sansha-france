@@ -49,8 +49,8 @@
           <group>
             <group string="Category Selection" invisible="activity_scope == 'inactive'">
               <field name="category_source" readonly="generated_at" />
-              <field name="report_field_id" options="{'no_create': True}" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
-              <field name="report_category_ids" options="{'no_create': True}" widget="many2many_tags" domain="[('source_field_id', '=', report_field_id)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
+              <field name="report_field_key" invisible="1"/><field name="report_field_label" string="Product Classification Field" groups="!base.group_system"/><field name="report_field_id" groups="base.group_system" options="{'no_create': True}" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
+              <field name="report_category_ids" options="{'no_create': True}" widget="many2many_tags" domain="[('source_field_id', '=', report_field_key)]" invisible="activity_scope == 'inactive' or category_source != 'report'" readonly="generated_at" />
               <field name="category_ids" widget="many2many_tags" invisible="category_source != 'standard'" readonly="generated_at" />
               <field name="include_children" invisible="category_source != 'standard'" readonly="generated_at" />
               <field name="selection_mode" readonly="generated_at" />
@@ -128,7 +128,7 @@
             </page>
             <page string="Purchase Summary Settings">
               <group>
-                <field name="purchase_family_field_id" options="{'no_create':True}" />
+                <field name="purchase_family_field_label" string="Model Family Field" groups="!base.group_system"/><field name="purchase_family_field_id" groups="base.group_system" options="{'no_create':True}" />
               </group>
               <p>Family defines the model for purchased-model quantity totals. This display setting is independent of Product Classification Field used for audience selection. Changing it does not change the campaign audience. When missing, models are shown by product template/name and marked Family not set.</p>
             </page>

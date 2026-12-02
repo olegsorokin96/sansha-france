@@ -15,7 +15,7 @@ class CampaignSummary(models.Model):
 
     @api.model
     def _default_family_field(self):
-        candidates=self.env['ir.model.fields'].with_context(lang='en_US').search([
+        candidates=self.env['ir.model.fields'].sudo().with_context(lang='en_US').search([
             ('model','in',['product.product','product.template']),('field_description','=ilike','Family'),
             ('ttype','in',['char','selection','many2one']),('store','=',True)])
         variants=candidates.filtered(lambda field:field.model=='product.product')
@@ -24,7 +24,7 @@ class CampaignSummary(models.Model):
     @api.constrains('purchase_family_field_id')
     def _check_summary_family(self):
         for rec in self:
-            field=rec.purchase_family_field_id
+            field=rec.purchase_family_field_id.sudo()
             if field and (field.model not in ('product.product','product.template') or field.ttype not in ('char','selection','many2one') or not field.store):
                 raise ValidationError(_('Choose a stored product Family text, selection or many-to-one field.'))
 
@@ -35,9 +35,9 @@ class OpportunitySummary(models.Model):
     def _build_purchase_overview(self,confirmed):
         self.ensure_one()
         lines=confirmed.order_line.filtered(lambda line:not line.display_type and not line.is_downpayment and line.product_uom_qty>0)
-        family_field=self.campaign_id.purchase_family_field_id or self.campaign_id._default_family_field()
+        family_field=self.campaign_id.purchase_family_field_id.sudo() or self.campaign_id._default_family_field()
         if isinstance(family_field,int):
-            family_field=self.env['ir.model.fields'].browse(family_field)
+            family_field=self.env['ir.model.fields'].sudo().browse(family_field)
         model_rows,classification_rows=[],[]
         for line in lines:
             product=line.product_id
@@ -62,7 +62,7 @@ class OpportunitySummary(models.Model):
                 return Markup('<h4>{}</h4><p>{}</p>').format(title,_('No confirmed product purchases available.'))
             return Markup('<h4>{}</h4><table class="table table-sm"><thead><tr><th>{}</th><th class="text-end">{}</th><th>{}</th></tr></thead><tbody>{}</tbody></table>').format(
                 title,_('Model / classification'),_('Quantity'),_('Unit'),body)
-        classification_label=(self.campaign_id.report_field_id.field_description if self.campaign_id.category_source=='report' else _('Odoo Product Category')) or _('No classification selected')
+        classification_label=(self.campaign_id.report_field_id.sudo().field_description if self.campaign_id.category_source=='report' else _('Odoo Product Category')) or _('No classification selected')
         field_label=family_field.field_description if family_field else _('Not configured; product names used as fallback')
         return Markup('<p>{}</p><p><b>{}</b> {}</p>{}{}<p class="text-muted">{}</p>').format(
             _('All dates; confirmed Sales Orders only. Amount totals include taxes. Cancellations, returns and POS are excluded; existing Sales permissions apply.'),
