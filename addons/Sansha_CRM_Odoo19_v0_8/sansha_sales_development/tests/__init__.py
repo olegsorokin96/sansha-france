@@ -6,3 +6,4 @@ from . import test_sales_tools
 
 from . import test_classification
 from . import test_customer_hub
+from . import test_inactivity
