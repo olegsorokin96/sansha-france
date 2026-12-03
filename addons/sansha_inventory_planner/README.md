@@ -53,3 +53,6 @@ Existing category fields auto-resolve by exact normalized English label (Family,
 After Upgrade, open the existing calculated plan and click Refresh Categories, or download Excel (refreshes categories too). Factory quantities and notes are preserved. If the mapping cannot resolve, choose the actual source fields under Category Mapping. After changing mappings, click Refresh Categories; quantity calculations and factory edits remain intact.
 
 Excel: whole quantity values use #,##0, fractional values use General without forced decimal separators; numeric values are unchanged. Cost/Price keep two decimals. Only header rows are frozen; columns A/B scroll normally in both data sheets.
+
+## v1.4 — Variant Name after SKU
+Odoo lists and both Excel tables show Name immediately after SKU. The source is product.product.name (the actual Name field on Product Variants), not display_name with its [SKU] prefix. The name is read live through the result line's variant relation, so an existing plan can be exported after Upgrade without recalculating quantities or resetting factory edits. Other columns and quantity calculations are unchanged.

@@ -3,7 +3,7 @@ from io import BytesIO
 import xlsxwriter
 
 ANALYSIS_COLUMNS = [
-    ('SKU', 'sku', 24), ('Product', 'product', 52), ('Family', 'family', 22),
+    ('SKU', 'sku', 24), ('Name', 'product', 60), ('Family', 'family', 22),
     ('Report Category', 'report_category', 24), ('Minor Category', 'minor_category', 24),
     ('Cost', 'cost', 14), ('Price', 'price', 14), ('Unit', 'unit', 12),
     ('Net sold', 'sold', 15), ('On Hand', 'on_hand', 15), ('Incoming', 'incoming', 15),
@@ -12,7 +12,7 @@ ANALYSIS_COLUMNS = [
     ('Factory order qty', 'factory_qty', 20), ('Projected excess', 'excess', 20),
     ('Suggested discount (%)', 'discount', 24), ('Status', 'status', 30), ('Archived SKU', 'archived', 16), ('Factory note', 'note', 40)]
 FACTORY_COLUMNS = [
-    ('SKU', 'sku', 24), ('Product', 'product', 52), ('Family', 'family', 22),
+    ('SKU', 'sku', 24), ('Name', 'product', 60), ('Family', 'family', 22),
     ('Report Category', 'report_category', 24), ('Minor Category', 'minor_category', 24),
     ('Unit', 'unit', 12), ('Order qty', 'factory_qty', 16), ('Notes', 'note', 40)]
 

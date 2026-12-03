@@ -1,6 +1,6 @@
 {
     'name': 'Sansha Inventory Planner',
-    'version': '19.0.1.3.0',
+    'version': '19.0.1.4.0',
     'summary': 'Purchase planning and excess stock recommendations by SKU',
     'author': 'Sansha',
     'license': 'LGPL-3',

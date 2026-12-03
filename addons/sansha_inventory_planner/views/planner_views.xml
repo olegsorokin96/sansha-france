@@ -72,7 +72,8 @@
               <field name="line_ids" readonly="1">
                 <list create="0" edit="0" delete="0" decoration-danger="status == 'order'" decoration-warning="status in ['excess', 'no_sales']">
                   <field name="sku" width="220px" />
-                  <field name="product_id" width="320px" />
+                  <field name="variant_name" string="Name" readonly="1" width="360px" />
+                  <field name="product_id" width="320px" optional="hide" />
                   <field name="uom_id" optional="hide" />
                   <field name="sold_qty" sum="Net sold" />
                   <field name="daily_sales" optional="hide" />
@@ -100,7 +101,8 @@
               <field name="line_ids">
                 <list editable="bottom" create="0" delete="0">
                   <field name="sku" readonly="1" />
-                  <field name="product_id" readonly="1" />
+                  <field name="variant_name" string="Name" readonly="1" width="360px" />
+                  <field name="product_id" readonly="1" optional="hide" />
                   <field name="family" readonly="1" />
                   <field name="report_category" readonly="1" />
                   <field name="minor_category" readonly="1" />
@@ -181,7 +183,8 @@
     <field name="arch" type="xml">
       <list create="0" delete="0" editable="bottom" decoration-danger="status == 'order'">
         <field name="sku" readonly="1" />
-        <field name="product_id" readonly="1" />
+        <field name="variant_name" string="Name" readonly="1" width="360px" />
+        <field name="product_id" readonly="1" optional="hide" />
         <field name="family" readonly="1" optional="show" />
         <field name="report_category" readonly="1" optional="show" />
         <field name="minor_category" readonly="1" optional="show" />
@@ -218,6 +221,7 @@
         <filter name="group_report_category" string="Report Category" context="{'group_by': 'report_category'}" />
         <filter name="group_minor_category" string="Minor Category" context="{'group_by': 'minor_category'}" />
         <filter name="archived" string="Archived SKUs" domain="[('is_archived', '=', True)]" />
+        <field name="variant_name" string="Name" />
       </search>
     </field>
   </record>

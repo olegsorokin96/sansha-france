@@ -139,7 +139,7 @@ class InventoryPlan(models.Model):
 
     def _export_rows(self):
         self.ensure_one()
-        return [dict(sku=line.sku or '', product=line.product_name or line.product_id.display_name,
+        return [dict(sku=line.sku or '', product=line.variant_name or '',
                      family=line.family or '', report_category=line.report_category or '',
                      minor_category=line.minor_category or '', archived='Yes' if line.is_archived else 'No', cost=line.unit_cost, price=line.sale_price,
                      sold=line.sold_qty, on_hand=line.on_hand, incoming=line.incoming_qty,
@@ -317,6 +317,7 @@ class InventoryPlanLine(models.Model):
     sku = fields.Char(related='product_id.default_code', string='SKU')
     uom_id = fields.Many2one(related='product_id.uom_id')
     is_archived = fields.Boolean(string='Archived SKU')
+    variant_name = fields.Char(related='product_id.name', string='Name', readonly=True)
     product_name = fields.Char(string='Product name at calculation')
     family = fields.Char()
     report_category = fields.Char()
