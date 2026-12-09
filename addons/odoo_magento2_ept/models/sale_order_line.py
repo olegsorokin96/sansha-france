@@ -39,8 +39,9 @@ class SaleOrderLine(models.Model):
             price = self.__get_price(order_line, 'base_price_incl_tax') if instance.is_order_base_currency else self.__get_price(
                 order_line, 'price_incl_tax')
         else:
-            price = self.__get_price(order_line, 'base_price') if instance.is_order_base_currency else self.__get_price(
-                order_line, 'price')
+            price = self.__get_price(order_line, 'base_price_incl_tax') if \
+                instance.is_order_base_currency else self.__get_price(
+                    order_line, 'price_incl_tax')
         original_price = self.__get_price(order_line, 'base_original_price') if instance.is_order_base_currency else self.__get_price(
             order_line, 'original_price')
         item_price = price if price != original_price else original_price
