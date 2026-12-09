@@ -77,41 +77,10 @@ class MagentoResPartnerEpt(models.Model):
             'state_id': state.id
         }
 
-    def _fill_missing_billing_address(self, partner, values):
-        """Complete the email-matched contact without creating another partner.
-
-        Do not combine parts of two different postal addresses. Existing values
-        win, and empty Magento values never clear data in Odoo.
-        """
-        postal_fields = ('street', 'street2', 'city', 'zip', 'country_id', 'state_id')
-        for field in postal_fields:
-            current = partner[field]
-            current = current.id if field.endswith('_id') else current
-            incoming = values.get(field)
-            if current and incoming:
-                if isinstance(current, str) and isinstance(incoming, str):
-                    current = ' '.join(current.split()).casefold()
-                    incoming = ' '.join(incoming.split()).casefold()
-                if current != incoming:
-                    return
-        updates = {field: values[field]
-                   for field in postal_fields + ('phone',)
-                   if values.get(field) and not partner[field]}
-        if updates:
-            partner.write(updates)
-
     def _create_customer_addresses(self, data, instance):
         parent_id = data.get('parent_id')
         parent_partner = self.env['res.partner'].browse(parent_id)
         company_partner = False
-        # Billing data belongs to the main customer card. Keep the existing
-        # email matching and address reuse logic; only repair missing fields.
-        for address in data.get('addresses') or []:
-            if address.get('default_billing'):
-                billing_values = self._prepare_partner_values(address, instance)
-                billing_values.update(self._find_state_country(address))
-                self._fill_missing_billing_address(parent_partner, billing_values)
-                break
         for address in data.get('addresses'):
             if address.get('default_billing', False):
                 partner = False
