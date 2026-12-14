@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_inventory_plan,Inventory plans,model_sansha_inventory_plan,sansha_inventory_planner.group_inventory_planner,1,1,1,1
+access_inventory_plan_line,Inventory results,model_sansha_inventory_plan_line,sansha_inventory_planner.group_inventory_planner,1,1,1,1
