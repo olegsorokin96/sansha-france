@@ -7,6 +7,7 @@ import json
 import pytz
 import time
 from datetime import datetime, timedelta
+from .order_amounts import currency_value, shipping_item, unallocated_discount, priced_item, order_rounding_targets, header_discount_row, line_amounts
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 from .api_request import req
@@ -154,10 +155,17 @@ class SaleOrder(models.Model):
                         vals = self._prepare_order_dict(item, instance)
                         magento_order = self.create(vals)
                         item.update({'sale_order_id': magento_order})
-                        order_line.create_order_line(item, instance, log_line, line_id)
-                        self.__create_discount_order_line(item, instance)
+                        item['_sansha_allocated_discount'] = 0.0
+                        item['_sansha_rounding_targets'] = order_rounding_targets(
+                            item, instance.is_order_base_currency, magento_order.currency_id.rounding)
+                        if not order_line.create_order_line(item, instance, log_line, line_id):
+                            magento_order.unlink()
+                            return False
                         self.__create_shipping_order_line(item, instance)
+                        self.__create_discount_order_line(item, instance)
                         self.__remove_magento_rounding_lines(item)
+                        if not self._magento_validate_import_amounts(item, instance, log_line, line_id):
+                            return False
                         self.__process_order_workflow(item, log_line)
         return is_processed
 
@@ -345,62 +353,23 @@ class SaleOrder(models.Model):
 
     def __create_shipping_order_line(self, item, instance):
         order_line = self.env['sale.order.line']
-        incl_amount = float(item.get('base_shipping_incl_tax', 0.0)) if instance.is_order_base_currency else float(
-            item.get('shipping_incl_tax', 0.0))
-        excl_amount = float(item.get('base_shipping_amount', 0.0)) if instance.is_order_base_currency else float(
-            item.get('shipping_amount', 0.0))
-        sale_order_id = item.get('sale_order_id')
+        source = shipping_item(item)
+        base = instance.is_order_base_currency
+        excl_amount = currency_value(source, 'row_total', base, 0.0)
+        incl_amount = currency_value(source, 'row_total_incl_tax', base, 0.0)
+        sale_order = item.get('sale_order_id')
         if incl_amount or excl_amount:
-            tax_type = self.__find_tax_type(
-                item.get('extension_attributes'),
-                'apply_shipping_on_prices'
-            )
-
-            _logger.info(
-                "Shipping incl=%s excl=%s tax_type=%s",
-                incl_amount,
-                excl_amount,
-                tax_type,
-            )
-
-            price = incl_amount if tax_type else excl_amount
-
-            # Magento already provides shipping price including tax.
-            # Odoo expects price_unit excluding tax, therefore convert
-            # the shipping amount only for the delivery line.
-            if tax_type and item.get('shipping_tax'):
-                taxes = self.env['account.tax'].browse(item.get('shipping_tax'))
-                if taxes:
-                    tax_percent = sum(taxes.mapped('amount'))
-                    if tax_percent:
-                        price = price / (1 + tax_percent / 100.0)
-
-            default_product = self.env.ref(
-                'odoo_magento2_ept.product_product_shipping'
-            )
-            product = (
-                sale_order_id.magento_instance_id.shipping_product_id
-                or default_product
-            )
-
-            shipping_line = order_line.prepare_order_line_vals(
-                item,
-                {},
-                product,
-                price,
-                instance,
-            )
-
-            shipping_line.update({
-                'is_delivery': True,
-            })
-
+            default_product = self.env.ref('odoo_magento2_ept.product_product_shipping')
+            product = sale_order.magento_instance_id.shipping_product_id or default_product
+            vals = order_line.prepare_order_line_vals(item, {}, product, excl_amount, instance)
+            vals['is_delivery'] = True
             if item.get('shipping_tax'):
-                shipping_line.update({
-                    'tax_ids': [(6, 0, item.get('shipping_tax'))]
-                })
-
-            order_line.create(shipping_line)
+                vals['tax_ids'] = [(6, 0, item['shipping_tax'])]
+            elif instance.magento_apply_tax_in_order == 'create_magento_tax' and not currency_value(
+                    source, 'tax_amount', base, 0.0):
+                vals['tax_ids'] = [(5, 0, 0)]
+            delivery = order_line.create(vals)
+            order_line._magento_apply_line_pricing(item, source, delivery, instance)
         return True
 
     def __find_shipping_tax_percent(self, tax_details, ext_attrs):
@@ -418,7 +387,7 @@ class SaleOrder(models.Model):
     def __find_tax_percent_title(self, item, instance):
         tax_details = []
         if instance.magento_apply_tax_in_order == 'create_magento_tax':
-            if 'apply_discount_on_prices' in item.get('extension_attributes'):
+            if 'apply_discount_on_prices' in (item.get('extension_attributes') or {}):
                 tax_type = self.__find_tax_type(item.get('extension_attributes'),
                                                 'apply_discount_on_prices')
                 tax_percent = self.__find_discount_tax_percent(item.get('items'))
@@ -427,15 +396,12 @@ class SaleOrder(models.Model):
                     tax_details.append(
                         {'line_tax': 'discount_tax', 'tax_type': tax_type, 'tax_title': tax_name,
                          'tax_percent': tax_percent})
-            if 'apply_shipping_on_prices' in item.get('extension_attributes'):
+            if 'item_applied_taxes' in (item.get('extension_attributes') or {}):
                 ext_attrs = item.get('extension_attributes')
                 tax_details = self.__find_shipping_tax_percent(tax_details, ext_attrs)
             # else:
             for line in item.get('items'):
-                tax_percent = line.get('tax_percent', 0.0)
-                parent_item = line.get('parent_item', {})
-                if parent_item and parent_item.get('product_type') != 'bundle':
-                    tax_percent = line.get('parent_item', {}).get('tax_percent', 0.0)
+                tax_percent = float(priced_item(item, line).get('tax_percent') or 0)
                 if tax_percent:
                     tax_name = '%s %% ' % tax_percent
                     tax_type = (item.get('website').tax_calculation_method == 'including_tax')
@@ -455,17 +421,63 @@ class SaleOrder(models.Model):
 
     def __create_discount_order_line(self, item, instance):
         order_line = self.env['sale.order.line']
-        sale_order_id = item.get('sale_order_id')
-        price = float(item.get('base_discount_amount') or 0.0) or False if instance.is_order_base_currency else float(
-            item.get('discount_amount') or 0.0) or False
-        if price:
+        sale_order = item.get('sale_order_id')
+        remaining = unallocated_discount(
+            item, item.get('_sansha_allocated_discount', 0.0), instance.is_order_base_currency)
+        if not sale_order.currency_id.is_zero(remaining):
             default_product = self.env.ref('odoo_magento2_ept.magento_product_product_discount')
-            product = sale_order_id.magento_instance_id.discount_product_id or default_product
-            line = order_line.prepare_order_line_vals(item, {}, product, price, instance)
+            product = sale_order.magento_instance_id.discount_product_id or default_product
+            vals = order_line.prepare_order_line_vals(item, {}, product, -remaining, instance)
             if item.get('discount_tax'):
-                line.update({'tax_ids': [(6, 0, item.get('discount_tax'))]})
-            order_line.create(line)
+                vals['tax_ids'] = [(6, 0, item['discount_tax'])]
+            breakdown = header_discount_row(item, item.get('_sansha_allocated_discount', 0.0),
+                                            instance.is_order_base_currency, sale_order.currency_id.rounding)
+            if breakdown is not None and sale_order.currency_id.is_zero(breakdown[1]):
+                vals['tax_ids'] = [(5, 0, 0)]
+            discount_line = order_line.create(vals)
+            if breakdown is not None:
+                net, vat = breakdown
+                prefix = 'base_' if instance.is_order_base_currency else ''
+                source = {prefix+'row_total': net, prefix+'row_total_incl_tax': net+vat,
+                          prefix+'tax_amount': vat}
+                included = bool(discount_line.tax_ids) and all(discount_line.tax_ids.mapped('price_include'))
+                price, _, _ = line_amounts(source, 1, instance.is_order_base_currency, included)
+                discount_line.write({'price_unit': price, 'discount': 0})
+                order_line._magento_preserve_tax_rounding(source, discount_line, instance)
+                return True
+            # Convert only the remaining, unallocated header discount if the
+            # source discount tax mode differs from the actual Odoo tax mode.
+            taxes = discount_line.tax_ids
+            source_included = self.__find_tax_type(item.get('extension_attributes') or {}, 'apply_discount_on_prices')
+            if len(taxes) == 1 and taxes.amount_type == 'percent':
+                factor = 1 + taxes.amount / 100.0
+                if factor and source_included != taxes.price_include:
+                    discount_line.price_unit = -remaining / factor if source_included else -remaining * factor
         return True
+
+    def _magento_validate_import_amounts(self, item, instance, log_line, line_id):
+        """Never auto-confirm/invoice/pay a Magento order with different totals."""
+        order = item['sale_order_id']
+        currency = order.currency_id
+        base = instance.is_order_base_currency
+        expected_total = currency_value(item, 'grand_total', base)
+        expected_tax = currency_value(item, 'tax_amount', base)
+        mismatches = []
+        if expected_total is None or currency.compare_amounts(order.amount_total, expected_total):
+            mismatches.append("Grand Total Magento=%s Odoo=%s" % (expected_total, order.amount_total))
+        if expected_tax is not None and currency.compare_amounts(order.amount_tax, expected_tax):
+            mismatches.append("VAT Magento=%s Odoo=%s" % (expected_tax, order.amount_tax))
+        if not mismatches:
+            return True
+        log_line.create_common_log_line_ept(
+            message="Magento order %s not imported: %s. Check tax/discount/reward allocation and rounding." % (
+                item.get('increment_id'), "; ".join(mismatches)),
+            module='magento_ept', order_ref=item.get('increment_id'),
+            magento_order_data_queue_line_id=line_id, model_name=self._name, magento_instance_id=instance.id)
+        # Leave the queue retryable; no mismatched sale order may be confirmed.
+        order.unlink()
+        item.pop('sale_order_id', None)
+        return False
 
     @staticmethod
     def __find_discount_tax_percent(items):
@@ -483,8 +495,9 @@ class SaleOrder(models.Model):
         tax_details = self.__find_tax_percent_title(item, instance)
         tax_id_list = []
         country_name = False
-        shipping_details = item.get('extension_attributes').get('shipping_assignments')[0].get('shipping').get(
-            'address', False)
+        assignments = (item.get('extension_attributes') or {}).get('shipping_assignments') or []
+        shipping_details = ((assignments[0].get('shipping') or {}).get('address')
+                            if assignments else item.get('billing_address'))
         if shipping_details:
             country_code = shipping_details.get('country_id')
             country_name = self.env['res.partner'].get_country(country_code)

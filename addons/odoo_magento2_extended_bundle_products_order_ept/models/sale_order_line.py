@@ -50,6 +50,7 @@ class SaleOrderLine(models.Model):
             if bom_id:
                 line_vals.update({'magento_bom_id': bom_id.id})
             order_line = self.create(line_vals)
+            self._magento_apply_line_pricing(item, line, order_line, instance)
             order_line.with_context(round=rounding)._compute_amount()
             self.__create_line_desc_note(customer_option, item.get('sale_order_id'))
         return True

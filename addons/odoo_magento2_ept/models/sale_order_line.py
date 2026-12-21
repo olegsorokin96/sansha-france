@@ -5,6 +5,7 @@ from odoo import models, fields, api, _
 from datetime import datetime
 MAGENTO_DATETIME_FORMAT = '%Y-%m-%d %H:%M:%S'
 import json
+from .order_amounts import line_amounts, monetary_values, priced_item
 
 class SaleOrderLine(models.Model):
     """
@@ -29,32 +30,90 @@ class SaleOrderLine(models.Model):
             line_vals = self.with_context(custom_options=customer_option).prepare_order_line_vals(
                 item, line, product, price, instance)
             order_line = self.create(line_vals)
+            self._magento_apply_line_pricing(item, line, order_line, instance)
             order_line.with_context(round=rounding)._compute_amount()
             self.__create_line_desc_note(customer_option, item.get('sale_order_id'))
         return True
 
     def __find_order_item_price(self, item, order_line, instance):
-        tax_type = item.get('website').tax_calculation_method
-        if tax_type == 'including_tax':
-            price = self.__get_price(order_line, 'base_price_incl_tax') if instance.is_order_base_currency else self.__get_price(
-                order_line, 'price_incl_tax')
-        else:
-            price = self.__get_price(order_line, 'base_price_incl_tax') if \
-                instance.is_order_base_currency else self.__get_price(
-                    order_line, 'price_incl_tax')
-        original_price = self.__get_price(order_line, 'base_original_price') if instance.is_order_base_currency else self.__get_price(
-            order_line, 'original_price')
-        item_price = price if price != original_price else original_price
-        return item_price
+        # Preliminary value; after Odoo creates the line use the actual mapped taxes.
+        price, _, _ = line_amounts(
+            priced_item(item, order_line), order_line.get('qty_ordered', 1),
+            instance.is_order_base_currency,
+            item.get('website').tax_calculation_method == 'including_tax')
+        return price
 
-    @staticmethod
-    def __get_price(item, price):
-        return item.get('parent_item').get(price) if "parent_item" in item else item.get(price)
+    def _magento_apply_line_pricing(self, item, line, order_line, instance):
+        source = priced_item(item, line)
+        # Odoo may use a tax mapped by its fiscal position instead of Magento's
+        # website price setting. Do not feed TTC into an HT sale order line.
+        tax_included = bool(order_line.tax_ids) and all(order_line.tax_ids.mapped('price_include'))
+        price, discount, allocated = line_amounts(
+            source, order_line.product_uom_qty, instance.is_order_base_currency, tax_included)
+        order_line.write({'price_unit': price, 'discount': discount})
+        # Odoo and Magento can round the same percentage one cent apart.
+        # Preserve the source's exact base and VAT using Odoo 19's native
+        # extra_tax_data, which is also passed to full-quantity invoices.
+        # Never override a tax-rate/mapping discrepancy: only verified rounding.
+        targets = (item.get('_sansha_rounding_targets') or {}).get(line.get('item_id'), (None, None))
+        self._magento_preserve_tax_rounding(source, order_line, instance, targets)
+        item['_sansha_allocated_discount'] = item.get('_sansha_allocated_discount', 0.0) + allocated
+        return True
+
+    def _magento_preserve_tax_rounding(self, source, order_line, instance, targets=(None, None)):
+        taxes = order_line.tax_ids
+        if len(taxes) > 1 or (taxes and taxes.amount_type != 'percent'):
+            return
+        rate = taxes.amount if taxes else 0.0
+        if source.get('tax_percent') is not None and abs(float(source['tax_percent']) - rate) > 1e-6:
+            return
+        if source.get('discount_percent') and source.get(
+                'base_discount_amount' if instance.is_order_base_currency else 'discount_amount') is None:
+            return
+
+        _, _, net, tax, _ = monetary_values(
+            source, order_line.product_uom_qty, instance.is_order_base_currency)
+        if tax is None:
+            return
+        currency = order_line.currency_id
+        expected_net = currency.round(net) if targets[0] is None else targets[0]
+        expected_tax = currency.round(tax) if targets[1] is None else targets[1]
+        order_line._compute_amount()
+        tolerance = currency.rounding + 1e-8
+        # Confirm that the actual mapped VAT agrees with the Magento taxable row.
+        # A tiny tax rounding to zero is legitimate; a different rate is not.
+        if abs(net * rate / 100 - tax) > tolerance:
+            return
+        if not taxes and not currency.is_zero(expected_tax):
+            return
+        # Odoo's unit-price/discount precision can amplify rounding on long
+        # quantity lines. Only accept differences explainable by rounding of
+        # unit price, discount, and source row; this is not a balancing line.
+        unit_precision = self.env['decimal.precision'].precision_get('Product Price')
+        discount_precision = self.env['decimal.precision'].precision_get('Discount')
+        qty = abs(order_line.product_uom_qty)
+        unit_error = 0.5 * 10 ** -unit_precision * qty
+        discount_error = abs(order_line.price_unit * qty) * 0.5 * 10 ** -discount_precision / 100
+        net_tolerance = tolerance + unit_error + discount_error
+        if (abs(order_line.price_subtotal - expected_net) > net_tolerance
+                or abs(order_line.price_tax - expected_tax) > tolerance + net_tolerance * abs(rate)/100):
+            return
+        account_tax = self.env['account.tax']
+        base_line = order_line._prepare_base_line_for_taxes_computation()
+        base_line['manual_total_excluded_currency'] = expected_net
+        base_line['manual_tax_amounts'] = ({
+            str(taxes.id): {
+                'base_amount_currency': expected_net,
+                'tax_amount_currency': expected_tax,
+            },
+        } if taxes else {})
+        order_line.extra_tax_data = account_tax._export_base_line_extra_tax_data(base_line)
+        order_line._compute_amount()
 
     @staticmethod
     def _find_option_desc(item, line_item_id):
         description = ""
-        ept_option_title = item.get("extension_attributes").get('ept_option_title')
+        ept_option_title = (item.get("extension_attributes") or {}).get('ept_option_title')
         if ept_option_title:
             for custom_opt_itm in ept_option_title:
                 custom_opt = json.loads(custom_opt_itm)
@@ -65,15 +124,15 @@ class SaleOrderLine(models.Model):
 
     def find_order_item(self, items, instance, log_line, line_id):
         for item in items.get('items'):
-            if item.get('product_type') == 'bundle' and 'bundle_ept' in list(self.env.context.keys()):
+            if item.get('product_type') == 'configurable' or (item.get('product_type') == 'bundle' and self.env.context.get('bundle_ept')):
                 continue
             product_sku = item.get('sku')
-            magento_product = self.env['magento.product.product'].search([
-                '|', ('magento_product_id', '=', item.get('product_id')),
-                ('magento_sku', '=', product_sku),
-                ('magento_instance_id', '=', instance.id)
-            ], limit=1)
-            if not magento_product:
+            magento_product_obj = self.env['magento.product.product']
+            mapping_domain = [('magento_instance_id', '=', instance.id)]
+            magento_product = magento_product_obj.search(mapping_domain + [('magento_sku', '=', product_sku)], limit=1) if product_sku else magento_product_obj
+            if not magento_product and item.get('product_id'):
+                magento_product = magento_product_obj.search(mapping_domain + [('magento_product_id', '=', item['product_id'])], limit=1)
+            if not magento_product or not magento_product.odoo_product_id:
                 product_obj = self.env['product.product'].search([('default_code', '=', product_sku)])
                 if not product_obj:
                     message = ("An order %s will be skipped as the ordered product %s not exists in Odoo. \nBut "
@@ -117,6 +176,7 @@ class SaleOrderLine(models.Model):
         order_qty = float(line.get('qty_ordered', 1.0))
         sale_order = item.get('sale_order_id')
         order_line_ref = line.get('parent_item_id') or line.get('item_id')
+        tax_source = priced_item(item, line)
         line_vals = {
             'order_id': sale_order.id,
             'product_id': product.id,
@@ -134,7 +194,7 @@ class SaleOrderLine(models.Model):
         if instance.magento_apply_tax_in_order == 'create_magento_tax':
             if item.get(f'order_tax_{line.get("item_id")}'):
                 line_vals.update({'tax_ids': [(6, 0, item.get(f'order_tax_{line.get("item_id")}'))]})
-            elif line.get('tax_percent', 0.0):
+            elif tax_source.get('tax_percent', 0.0):
                 pass
             else:
                 line_vals.update({'tax_ids': False})

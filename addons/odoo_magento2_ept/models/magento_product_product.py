@@ -142,6 +142,8 @@ class MagentoProductProduct(models.Model):
             for price in extension.get('website_wise_product_price_data', []):
                 if isinstance(price, str):
                     prices.append(json.loads(price))
+                elif isinstance(price, dict):
+                    prices.append(price)
             prices and extension.update({'website_wise_product_price_data': prices})
         return True
 
@@ -176,7 +178,7 @@ class MagentoProductProduct(models.Model):
     def __update_prices(prices):
         for price in prices:
             price.update({
-                'price': price.get('product_price'),
+                'price': price.get('product_price') if price.get('product_price') is not None else price.get('price'),
                 'currency': price.get('default_store_currency'),
             })
 

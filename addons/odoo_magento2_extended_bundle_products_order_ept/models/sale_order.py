@@ -8,10 +8,10 @@ Custom Sansha behavior for Magento bundle orders:
 - split the Magento parent bundle price equally between the child lines;
 - put any rounding remainder on the last child line so totals remain exact.
 """
-from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP
 
 from odoo import models
+from odoo.addons.odoo_magento2_ept.models.order_amounts import expand_bundle_children, order_rounding_targets
 
 
 class SaleOrder(models.Model):
@@ -67,21 +67,6 @@ class SaleOrder(models.Model):
             if parent_id in bundle_parents:
                 children_by_parent.setdefault(parent_id, []).append(line)
 
-        # Fields whose values belong to the priced bundle parent and must be
-        # distributed across the physical child products.
-        monetary_fields = (
-            'price', 'base_price', 'price_incl_tax', 'base_price_incl_tax',
-            'original_price', 'base_original_price',
-            'row_total', 'base_row_total', 'row_total_incl_tax', 'base_row_total_incl_tax',
-            'tax_amount', 'base_tax_amount',
-            'discount_amount', 'base_discount_amount',
-            'discount_tax_compensation_amount', 'base_discount_tax_compensation_amount',
-            'row_invoiced', 'base_row_invoiced',
-            'tax_invoiced', 'base_tax_invoiced',
-            'discount_invoiced', 'base_discount_invoiced',
-            'discount_tax_compensation_invoiced', 'base_discount_tax_compensation_invoiced',
-        )
-
         flattened = []
         processed_parents = set()
 
@@ -96,42 +81,7 @@ class SaleOrder(models.Model):
                     flattened.append(line)
                     continue
 
-                count = len(children)
-                parent_qty = float(line.get('qty_ordered') or 1.0)
-                for idx, source_child in enumerate(children):
-                    child = deepcopy(source_child)
-                    child.pop('parent_item', None)
-                    child.pop('parent_item_id', None)
-
-                    # Child quantity already represents the ordered physical quantity.
-                    # Parent qty is only used to convert parent unit prices to the
-                    # corresponding child unit price when bundle qty > 1.
-                    child_qty = float(child.get('qty_ordered') or 1.0)
-                    qty_ratio = child_qty / parent_qty if parent_qty else 1.0
-                    if not qty_ratio:
-                        qty_ratio = 1.0
-
-                    for field in monetary_fields:
-                        if field not in line:
-                            continue
-                        value = line.get(field) or 0.0
-                        split_value = self._bundle_split_amount(value, count, idx)
-
-                        # price/original_price are unit amounts; row/tax/discount
-                        # fields are totals. For normal bundle selections qty_ratio=1.
-                        if field in (
-                            'price', 'base_price', 'price_incl_tax', 'base_price_incl_tax',
-                            'original_price', 'base_original_price',
-                        ):
-                            split_value = split_value / qty_ratio
-                        child[field] = split_value
-
-                    # Make tax detection treat children like the priced parent.
-                    child['tax_percent'] = line.get('tax_percent', child.get('tax_percent', 0))
-                    child['discount_percent'] = line.get('discount_percent', child.get('discount_percent', 0))
-                    child['free_shipping'] = line.get('free_shipping', child.get('free_shipping', 0))
-
-                    flattened.append(child)
+                flattened.extend(expand_bundle_children(line, children))
 
                 processed_parents.add(parent_id)
                 continue
@@ -165,16 +115,24 @@ class SaleOrder(models.Model):
             is_processed = self.__find_order_warehouse(item, log_line, line_id)
             if is_processed:
                 is_processed = order_line.with_context(bundle_ept=True).find_order_item(item, instance, log_line, line_id)
+                if not is_processed:
+                    return False
                 is_processed = self.__find_order_tax(item, instance, log_line, line_id)
                 if is_processed:
                     vals = self._prepare_order_dict(item, instance)
                     magento_order = self.create(vals)
                     item.update({'sale_order_id': magento_order})
+                    item['_sansha_allocated_discount'] = 0.0
+                    item['_sansha_rounding_targets'] = order_rounding_targets(
+                        item, instance.is_order_base_currency, magento_order.currency_id.rounding)
                     is_processed = order_line.create_order_line(item, instance, log_line, line_id)
                     if not is_processed:
                         magento_order.unlink()
                         return False
-                    self.__create_discount_order_line(item, instance)
                     self.__create_shipping_order_line(item, instance)
+                    self.__create_discount_order_line(item, instance)
+                    self._SaleOrder__remove_magento_rounding_lines(item)
+                    if not self._magento_validate_import_amounts(item, instance, log_line, line_id):
+                        return False
                     self.__process_order_workflow(item, log_line)
         return is_processed

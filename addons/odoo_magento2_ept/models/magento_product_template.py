@@ -559,15 +559,23 @@ class MagentoProductTemplate(models.Model):
         # If customer has not selected the "do_not_update_existing_product"
         # It means that we have to update the product price list.
         # for price in item.get('website_wise_product_price_data'):
-        for price in prices:
-            if instance.catalog_price_scope == 'global':
-                instance.pricelist_id.set_product_price_ept(product.id, price.get('price'),
-                                                            min_qty=1)
-            else:
-                website = website.search([('magento_instance_id', '=', instance.id),
-                                          ('magento_website_id', '=', price.get('website_id'))],
-                                         limit=1)
-                self.__set_price_list_item(product, price, website)
+        if instance.catalog_price_scope == 'global':
+            # Magento's global price is shared by websites. Only import a price
+            # in the configured pricelist currency, without "last website wins".
+            pricelist = instance.pricelist_id
+            if pricelist:
+                candidates = [p for p in prices if p.get('price') is not None and
+                              (p.get('default_store_currency') or p.get('currency') or pricelist.currency_id.name) == pricelist.currency_id.name]
+                values = {float(p['price']) for p in candidates}
+                if len(values) == 1:
+                    pricelist.set_product_price_ept(product.id, values.pop(), min_qty=1)
+                elif len(values) > 1:
+                    _logger.warning("Magento global price conflict for product %s; existing price unchanged", product.id)
+        else:
+            for price in prices:
+                site = website.search([('magento_instance_id', '=', instance.id),
+                                       ('magento_website_id', '=', price.get('website_id'))], limit=1)
+                self.__set_price_list_item(product, price, site)
         return True
 
     @staticmethod
@@ -576,9 +584,9 @@ class MagentoProductTemplate(models.Model):
             lambda p: p.currency_id.name == price.get('default_store_currency'))
         cost_price_list = website.cost_pricelist_id.filtered(
             lambda p: p.currency_id.name == price.get('default_store_currency'))
-        if price_list and price.get('price'):
+        if price_list and price.get('price') is not None:
             price_list.set_product_price_ept(product.id, price.get('price'), min_qty=1)
-        if cost_price_list and price.get('cost_price'):
+        if cost_price_list and price.get('cost_price') is not None:
             cost_price_list.set_product_price_ept(product.id, price.get('cost_price'), min_qty=1)
         return True
 
