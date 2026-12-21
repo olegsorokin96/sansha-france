@@ -1,0 +1,4 @@
+<odoo>
+  <record id="view_customer_type_list" model="ir.ui.view"><field name="name">sansha.customer.type.list</field><field name="model">sansha.customer.type</field><field name="arch" type="xml"><list editable="bottom"><field name="sequence" widget="handle"/><field name="name"/><field name="prefix"/><field name="active"/></list></field></record>
+  <record id="action_customer_types" model="ir.actions.act_window"><field name="name">Customer Code Types</field><field name="res_model">sansha.customer.type</field><field name="view_mode">list,form</field></record>
+</odoo>

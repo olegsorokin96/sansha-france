@@ -1,0 +1,35 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_type_user,Customer types user,model_sansha_customer_type,group_user,1,0,0,0
+access_type_manager,Customer types manager,model_sansha_customer_type,group_manager,1,1,1,0
+access_campaign_user,Campaign user,model_sansha_crm_campaign,group_user,1,0,0,0
+access_campaign_manager,Campaign manager,model_sansha_crm_campaign,group_manager,1,1,1,1
+access_template_user,Template user,model_sansha_crm_template,group_user,1,0,0,0
+access_template_manager,Template manager,model_sansha_crm_template,group_manager,1,1,1,1
+access_opportunity_user,Followup user,model_sansha_crm_opportunity,group_user,1,1,0,0
+access_opportunity_manager,Followup manager,model_sansha_crm_opportunity,group_manager,1,1,1,1
+access_assignment_manager,Assignment manager,model_sansha_crm_assignment,group_manager,1,1,1,1
+access_report_category_user,Report category user,model_sansha_report_category,group_user,1,0,0,0
+access_report_category_manager,Report category manager,model_sansha_report_category,group_manager,1,1,1,0
+access_contact_user,contact user,model_sansha_crm_contact,group_user,1,0,1,0
+access_contact_manager,contact manager,model_sansha_crm_contact,group_manager,1,0,1,1
+access_commitment_user,commitment user,model_sansha_crm_commitment,group_user,1,1,1,0
+access_commitment_manager,commitment manager,model_sansha_crm_commitment,group_manager,1,1,1,1
+access_discount_user,discount user,model_sansha_crm_discount,group_user,1,1,1,0
+access_discount_manager,discount manager,model_sansha_crm_discount,group_manager,1,1,1,1
+access_contact_wizard_user,Log contact wizard,model_sansha_crm_contact_wizard,group_user,1,1,1,1
+access_dashboard_manager,Manager overview,model_sansha_crm_dashboard,group_manager,1,1,1,1
+access_person_user,person user,model_sansha_crm_person,group_user,1,1,1,0
+access_person_manager,person manager,model_sansha_crm_person,group_manager,1,1,1,1
+access_offer_user,offer user,model_sansha_crm_offer,group_user,1,1,1,0
+access_offer_manager,offer manager,model_sansha_crm_offer,group_manager,1,1,1,1
+access_sample_user,sample user,model_sansha_crm_sample,group_user,1,1,1,0
+access_sample_manager,sample manager,model_sansha_crm_sample,group_manager,1,1,1,1
+access_interview_user,interview user,model_sansha_crm_interview,group_user,1,1,1,0
+access_interview_manager,interview manager,model_sansha_crm_interview,group_manager,1,1,1,1
+access_interview_answer_user,interview_answer user,model_sansha_crm_interview_answer,group_user,1,1,1,0
+access_interview_answer_manager,interview_answer manager,model_sansha_crm_interview_answer,group_manager,1,1,1,1
+access_playbook_user,playbook user,model_sansha_crm_playbook,group_user,1,0,0,0
+access_playbook_manager,playbook manager,model_sansha_crm_playbook,group_manager,1,1,1,1
+access_playbook_question_user,playbook_question user,model_sansha_crm_playbook_question,group_user,1,0,0,0
+access_playbook_question_manager,playbook_question manager,model_sansha_crm_playbook_question,group_manager,1,1,1,1
+access_inactivity_user,shared inactivity read,model_sansha_crm_inactivity,group_user,1,0,0,0
