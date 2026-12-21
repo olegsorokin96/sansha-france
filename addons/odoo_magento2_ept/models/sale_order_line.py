@@ -5,6 +5,7 @@ from odoo import models, fields, api, _
 from datetime import datetime
 MAGENTO_DATETIME_FORMAT = '%Y-%m-%d %H:%M:%S'
 import json
+from .order_amounts import line_amounts, priced_item
 
 class SaleOrderLine(models.Model):
     """
@@ -29,27 +30,29 @@ class SaleOrderLine(models.Model):
             line_vals = self.with_context(custom_options=customer_option).prepare_order_line_vals(
                 item, line, product, price, instance)
             order_line = self.create(line_vals)
+            self._magento_apply_line_pricing(item, line, order_line, instance)
             order_line.with_context(round=rounding)._compute_amount()
             self.__create_line_desc_note(customer_option, item.get('sale_order_id'))
         return True
 
     def __find_order_item_price(self, item, order_line, instance):
-        tax_type = item.get('website').tax_calculation_method
-        if tax_type == 'including_tax':
-            price = self.__get_price(order_line, 'base_price_incl_tax') if instance.is_order_base_currency else self.__get_price(
-                order_line, 'price_incl_tax')
-        else:
-            price = self.__get_price(order_line, 'base_price_incl_tax') if \
-                instance.is_order_base_currency else self.__get_price(
-                    order_line, 'price_incl_tax')
-        original_price = self.__get_price(order_line, 'base_original_price') if instance.is_order_base_currency else self.__get_price(
-            order_line, 'original_price')
-        item_price = price if price != original_price else original_price
-        return item_price
+        # Preliminary value; after Odoo creates the line use the actual mapped taxes.
+        price, _, _ = line_amounts(
+            priced_item(item, order_line), order_line.get('qty_ordered', 1),
+            instance.is_order_base_currency,
+            item.get('website').tax_calculation_method == 'including_tax')
+        return price
 
-    @staticmethod
-    def __get_price(item, price):
-        return item.get('parent_item').get(price) if "parent_item" in item else item.get(price)
+    def _magento_apply_line_pricing(self, item, line, order_line, instance):
+        source = priced_item(item, line)
+        # Odoo may use a tax mapped by its fiscal position instead of Magento's
+        # website price setting. Do not feed TTC into an HT sale order line.
+        tax_included = bool(order_line.tax_ids) and all(order_line.tax_ids.mapped('price_include'))
+        price, discount, allocated = line_amounts(
+            source, order_line.product_uom_qty, instance.is_order_base_currency, tax_included)
+        order_line.write({'price_unit': price, 'discount': discount})
+        item['_sansha_allocated_discount'] = item.get('_sansha_allocated_discount', 0.0) + allocated
+        return True
 
     @staticmethod
     def _find_option_desc(item, line_item_id):
