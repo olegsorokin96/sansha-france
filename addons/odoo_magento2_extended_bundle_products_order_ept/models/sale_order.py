@@ -170,11 +170,14 @@ class SaleOrder(models.Model):
                     vals = self._prepare_order_dict(item, instance)
                     magento_order = self.create(vals)
                     item.update({'sale_order_id': magento_order})
+                    item['_sansha_allocated_discount'] = 0.0
                     is_processed = order_line.create_order_line(item, instance, log_line, line_id)
                     if not is_processed:
                         magento_order.unlink()
                         return False
-                    self.__create_discount_order_line(item, instance)
                     self.__create_shipping_order_line(item, instance)
+                    self.__create_discount_order_line(item, instance)
+                    if not self._magento_validate_import_amounts(item, instance, log_line, line_id):
+                        return False
                     self.__process_order_workflow(item, log_line)
         return is_processed
