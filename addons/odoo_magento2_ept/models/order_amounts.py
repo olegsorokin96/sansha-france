@@ -18,40 +18,62 @@ def priced_item(order, line):
     return line
 
 
-def line_amounts(source, quantity, base=False, tax_included=False):
-    """Return original unit price, discount percent and allocated raw discount.
+def _restore_pre_discount_row(row, unit, quantity, raw_discount):
+    """Reward extensions may store discounted row totals but original prices.
 
-    Magento row_total excludes tax and discounts; row_total_incl_tax includes
-    tax before discounts. For discounts on tax-included prices, Magento records
-    the tax part of the discount as discount_tax_compensation_amount.
-    The actual Odoo tax's inclusion mode determines which price to import.
+    Detect that case using the unit price rather than the header discount, which
+    can be zero even though a reward was distributed among the order items.
+    Allow Magento's two-decimal unit price to have been rounded.
     """
+    if unit is None or not raw_discount:
+        return row
+    unit_total = unit * quantity
+    tolerance = max(0.01, 0.005 * abs(quantity)) + 1e-8
+    if abs(row - unit_total) > tolerance and abs(row + raw_discount - unit_total) <= tolerance:
+        return row + raw_discount
+    return row
+
+
+def monetary_values(source, quantity, base=False):
+    """Original net/gross row, final net row, VAT and allocated raw discount."""
     def value(field, default=None):
         return currency_value(source, field, base, default)
 
     quantity = float(quantity or 1)
-    net = value('row_total')
-    if net is None:
-        net = value('price', 0.0) * quantity
-    gross = value('row_total_incl_tax')
-    if gross is None:
-        gross_price = value('price_incl_tax')
-        gross = gross_price * quantity if gross_price is not None else net
-
     raw_discount = abs(value('discount_amount', 0.0))
+    net_price = value('price')
+    gross_price = value('price_incl_tax')
+    net = value('row_total')
+    gross = value('row_total_incl_tax')
+    if net is None:
+        net = (net_price or 0.0) * quantity
+    else:
+        net = _restore_pre_discount_row(net, net_price, quantity, raw_discount)
+    if gross is None:
+        gross = gross_price * quantity if gross_price is not None else net
+    else:
+        gross = _restore_pre_discount_row(gross, gross_price, quantity, raw_discount)
+
     compensation = value('discount_tax_compensation_amount', 0.0)
+    final_net = net - raw_discount + compensation
     tax = value('tax_amount')
+    return net, gross, final_net, tax, raw_discount
+
+
+def line_amounts(source, quantity, base=False, tax_included=False):
+    """Return original unit price, discount percent and allocated raw discount."""
+    quantity = float(quantity or 1)
+    net, gross, final_net, tax, raw_discount = monetary_values(source, quantity, base)
     original = gross if tax_included else net
     discount = 0.0
     if raw_discount and original:
-        net_discount = raw_discount - compensation
-        if tax_included:
-            # Final taxable row: net - discount + compensation + actual VAT.
-            discount_amount = gross - (net - net_discount + tax) if tax is not None else raw_discount
-        else:
-            discount_amount = net_discount
+        discount_amount = (
+            gross - (final_net + tax) if tax_included and tax is not None
+            else raw_discount if tax_included
+            else net - final_net
+        )
         discount = 100.0 * discount_amount / original
-    elif original and source.get('discount_percent') and value('discount_amount') is None:
+    elif original and source.get('discount_percent') and currency_value(source, 'discount_amount', base) is None:
         discount = float(source['discount_percent'])
     return original / quantity, discount, raw_discount
 

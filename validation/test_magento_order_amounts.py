@@ -67,6 +67,39 @@ class MagentoAmountsTest(unittest.TestCase):
         self.assert_amounts(source, 1, False, 10, 20, 2.4)
         self.assert_amounts(source, 1, True, 12, 20, 2.4)
 
+    def test_reward_already_subtracted_from_rows(self):
+        # Real Magento FI reward payload: header discount=0, items discounted.
+        first = {'price': 12.42, 'price_incl_tax': 15.58,
+                 'row_total': 21.9426, 'row_total_incl_tax': 28.2726,
+                 'discount_amount': 2.8874, 'discount_tax_compensation_amount': .59,
+                 'tax_amount': 5.74}
+        second = {'price': 9.09, 'price_incl_tax': 11.4,
+                  'row_total': 16.0574, 'row_total_incl_tax': 20.6874,
+                  'discount_amount': 2.1126, 'discount_tax_compensation_amount': .43,
+                  'tax_amount': 4.2}
+        net1, gross1, final1, tax1, discount1 = amounts.monetary_values(first, 2)
+        net2, gross2, final2, tax2, discount2 = amounts.monetary_values(second, 2)
+        self.assertAlmostEqual(net1 + net2, 43)
+        self.assertAlmostEqual(gross1 + gross2, 53.96)
+        self.assertAlmostEqual(final1 + final2 + 12.33, 51.35)
+        self.assertAlmostEqual(tax1 + tax2 + 3.15, 13.09)
+        self.assertAlmostEqual(final1 + final2 + 12.33 + tax1 + tax2 + 3.15, 64.44)
+        self.assertAlmostEqual(discount1 + discount2, 5)
+        self.assert_amounts(first, 2, False, 12.415, 100*(2.8874-.59)/24.83, 2.8874)
+
+    def test_regular_discount_row_is_not_restored(self):
+        item = {'price': 100, 'price_incl_tax': 120,
+                'row_total': 100, 'row_total_incl_tax': 120,
+                'discount_amount': 12, 'discount_tax_compensation_amount': 2,
+                'tax_amount': 18}
+        self.assertEqual(amounts.monetary_values(item, 1), (100, 120, 90, 18, 12))
+
+    def test_shipping_rounding_preserves_magento_tax(self):
+        source = amounts.shipping_item({'shipping_amount': 6.47,
+                                        'shipping_incl_tax': 7.77,
+                                        'shipping_tax_amount': 1.30})
+        self.assertEqual(amounts.monetary_values(source, 1), (6.47, 7.77, 6.47, 1.3, 0))
+
     def test_header_discount_not_counted_twice(self):
         self.assertEqual(amounts.unallocated_discount({'discount_amount': -2}, 2), 0)
         self.assertEqual(amounts.unallocated_discount({'discount_amount': 0}, 2), 0)

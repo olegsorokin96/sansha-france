@@ -5,7 +5,7 @@ from odoo import models, fields, api, _
 from datetime import datetime
 MAGENTO_DATETIME_FORMAT = '%Y-%m-%d %H:%M:%S'
 import json
-from .order_amounts import line_amounts, priced_item
+from .order_amounts import line_amounts, monetary_values, priced_item
 
 class SaleOrderLine(models.Model):
     """
@@ -51,8 +51,51 @@ class SaleOrderLine(models.Model):
         price, discount, allocated = line_amounts(
             source, order_line.product_uom_qty, instance.is_order_base_currency, tax_included)
         order_line.write({'price_unit': price, 'discount': discount})
+        # Odoo and Magento can round the same percentage one cent apart.
+        # Preserve the source's exact base and VAT using Odoo 19's native
+        # extra_tax_data, which is also passed to full-quantity invoices.
+        # Never override a tax-rate/mapping discrepancy: only verified rounding.
+        self._magento_preserve_tax_rounding(source, order_line, instance)
         item['_sansha_allocated_discount'] = item.get('_sansha_allocated_discount', 0.0) + allocated
         return True
+
+    def _magento_preserve_tax_rounding(self, source, order_line, instance):
+        taxes = order_line.tax_ids
+        if len(taxes) != 1 or taxes.amount_type != 'percent':
+            return
+        if source.get('tax_percent') is not None and abs(float(source['tax_percent']) - taxes.amount) > 1e-6:
+            return
+        if source.get('discount_percent') and source.get(
+                'base_discount_amount' if instance.is_order_base_currency else 'discount_amount') is None:
+            return
+
+        _, _, net, tax, _ = monetary_values(
+            source, order_line.product_uom_qty, instance.is_order_base_currency)
+        if tax is None:
+            return
+        currency = order_line.currency_id
+        expected_net = currency.round(net)
+        expected_tax = currency.round(tax)
+        order_line._compute_amount()
+        tolerance = currency.rounding + 1e-8
+        if (abs(order_line.price_subtotal - expected_net) > tolerance
+                or abs(order_line.price_tax - expected_tax) > tolerance):
+            return
+        # Limit the override to rounding of the same tax; in particular, never
+        # turn a taxed line into a tax-exempt line or the reverse.
+        if (expected_tax == 0) != (order_line.price_tax == 0):
+            return
+        account_tax = self.env['account.tax']
+        base_line = order_line._prepare_base_line_for_taxes_computation()
+        base_line['manual_total_excluded_currency'] = expected_net
+        base_line['manual_tax_amounts'] = {
+            str(taxes.id): {
+                'base_amount_currency': expected_net,
+                'tax_amount_currency': expected_tax,
+            },
+        }
+        order_line.extra_tax_data = account_tax._export_base_line_extra_tax_data(base_line)
+        order_line._compute_amount()
 
     @staticmethod
     def _find_option_desc(item, line_item_id):
