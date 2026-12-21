@@ -131,6 +131,7 @@ class SaleOrder(models.Model):
                         return False
                     self.__create_shipping_order_line(item, instance)
                     self.__create_discount_order_line(item, instance)
+                    self._magento_create_additional_charge_lines(item, instance)
                     self._SaleOrder__remove_magento_rounding_lines(item)
                     if not self._magento_validate_import_amounts(item, instance, log_line, line_id):
                         return False

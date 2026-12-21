@@ -7,7 +7,7 @@ import json
 import pytz
 import time
 from datetime import datetime, timedelta
-from .order_amounts import currency_value, shipping_item, unallocated_discount, priced_item, order_rounding_targets, header_discount_row, line_amounts
+from .order_amounts import currency_value, shipping_item, unallocated_discount, priced_item, order_rounding_targets, header_discount_row, line_amounts, additional_charge_rows
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 from .api_request import req
@@ -163,6 +163,7 @@ class SaleOrder(models.Model):
                             return False
                         self.__create_shipping_order_line(item, instance)
                         self.__create_discount_order_line(item, instance)
+                        self._magento_create_additional_charge_lines(item, instance)
                         self.__remove_magento_rounding_lines(item)
                         if not self._magento_validate_import_amounts(item, instance, log_line, line_id):
                             return False
@@ -453,6 +454,24 @@ class SaleOrder(models.Model):
                 factor = 1 + taxes.amount / 100.0
                 if factor and source_included != taxes.price_include:
                     discount_line.price_unit = -remaining / factor if source_included else -remaining * factor
+        return True
+
+    def _magento_create_additional_charge_lines(self, item, instance):
+        """Keep the source charge separate from products, VAT and delivery."""
+        sale_order = item['sale_order_id']
+        charges = additional_charge_rows(item, instance.is_order_base_currency,
+                                         sale_order.currency_id.rounding)
+        if not charges:
+            return True
+        product = instance.shipping_product_id or self.env.ref('odoo_magento2_ept.product_product_shipping')
+        lines = self.env['sale.order.line']
+        labels = {'cod': _('Magento cash on delivery fee'),
+                  'unitemized': _('Magento additional charge (not itemized by API)')}
+        for kind, amount in charges:
+            vals = lines.prepare_order_line_vals(item, {}, product, amount, instance)
+            vals.update({'name': labels[kind], 'price_unit': amount,
+                         'discount': 0.0, 'tax_ids': [(5, 0, 0)], 'is_delivery': False})
+            lines.create(vals)
         return True
 
     def _magento_validate_import_amounts(self, item, instance, log_line, line_id):

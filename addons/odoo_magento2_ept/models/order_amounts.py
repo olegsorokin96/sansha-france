@@ -151,6 +151,60 @@ def allocate_rounded(values, target, quantum):
     return [float(v*q) for v in floors]
 
 
+def additional_charge_rows(order, base, quantum):
+    """Explicit COD fee plus independently reconciled, unitemized Magento charge.
+
+    Some Sansha stores add a protection charge to grand_total but do not expose
+    it as a REST extension attribute. Do not infer this from *Odoo* totals. Only
+    reconcile a positive Magento header charge if every undiscounted product,
+    shipping and tax component independently agrees with the source header.
+    Unknown/discounted discrepancies remain subject to the normal validation.
+    """
+    ext = order.get('extension_attributes') or {}
+    fee = currency_value(ext, 'cash_on_delivery_fee', base, 0.0)
+    if fee < 0:
+        return []
+    q = _decimal(quantum)
+    if q <= 0:
+        return []
+    rounded = lambda v: (_decimal(v)/q).quantize(Decimal(1), rounding=ROUND_HALF_UP)*q
+    result = [('cod', float(rounded(fee)))] if rounded(fee) > 0 else []
+    fields = ('grand_total', 'tax_amount', 'subtotal', 'subtotal_incl_tax',
+              'shipping_amount', 'shipping_incl_tax', 'shipping_tax_amount')
+    values = [currency_value(order, field, base) for field in fields]
+    if any(v is None for v in values):
+        return result
+    total, tax, subtotal, subtotal_gross, ship, ship_gross, ship_tax = values
+    if any(currency_value(order, f, base, 0.0) for f in (
+            'discount_amount', 'shipping_discount_amount',
+            'discount_tax_compensation_amount', 'shipping_discount_tax_compensation_amount')):
+        return result
+    if any(ext.get(k) for k in ('rewards_discount','rewards_base_discount','rewards_spend')):
+        return result
+    items = order.get('items') or []
+    if any(l.get('product_type') == 'bundle' for l in items):
+        return result
+    rows = [monetary_values(priced_item(order, l), l.get('qty_ordered', 1), base)
+            for l in items if l.get('product_type') != 'configurable']
+    if not rows or any(r[3] is None or r[4] or abs(r[0]-r[2]) > 1e-8 for r in rows):
+        return result
+    # Verify both HT and TTC, including the independent tax total. A missing
+    # SKU, wrong tax, or discount cannot be silently turned into a charge.
+    checks = [(sum(r[0] for r in rows), subtotal),
+              (sum(r[1] for r in rows), subtotal_gross),
+              (sum(r[3] for r in rows) + ship_tax, tax),
+              (subtotal + tax - ship_tax, subtotal_gross),
+              (ship + ship_tax, ship_gross)]
+    if any(rounded(a) != rounded(b) for a,b in checks):
+        return result
+    pending = rounded(_decimal(total) - _decimal(subtotal) - _decimal(ship)
+                      - _decimal(tax) - sum((_decimal(v) for _,v in result), Decimal(0)))
+    # A one-minor-unit difference may just be Magento rounding, not a charge.
+    if pending > q:
+        result.append(('unitemized', float(pending)))
+    return result
+
+
 def order_rounding_targets(order, base, quantum):
     """Build exact per-line rounded amounts from the order's own source data."""
     total = currency_value(order, 'grand_total', base)
@@ -175,7 +229,8 @@ def order_rounding_targets(order, base, quantum):
                for k, (n,g,f,t,d) in entries]
     if unallocated_discount(order, sum(v[4] for _,v in entries), base) > quantum / 2:
         return {}
-    nets = allocate_rounded([v[2] for _,v in entries], total-vat, quantum)
+    charges = sum(v for _, v in additional_charge_rows(order, base, quantum))
+    nets = allocate_rounded([v[2] for _,v in entries], total-vat-charges, quantum)
     taxes = allocate_rounded([v[3] for _,v in entries], vat, quantum)
     # Each dimension is independently validated against the source sum.
     return {k: (nets[i] if nets is not None else None,
@@ -264,7 +319,8 @@ def header_discount_row(order, allocated, base, quantum):
     rows.append(ship)
     if any(r[3] is None for r in rows):
         return None
-    net_delta = total - vat - sum(r[2] for r in rows)
+    charges = sum(v for _, v in additional_charge_rows(order, base, quantum))
+    net_delta = total - vat - charges - sum(r[2] for r in rows)
     tax_delta = vat - sum(r[3] for r in rows)
     allowance = quantum + 1e-8
     if net_delta > allowance or tax_delta > allowance:

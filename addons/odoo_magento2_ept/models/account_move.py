@@ -226,6 +226,16 @@ class AccountInvoice(models.Model):
         :param: order: sale order object
         :return: dict(values)
         """
+        # Magento's standard credit memo arguments only support shipping, not
+        # the shop's custom delivery guarantees or COD fees. Do not silently
+        # refund a custom charge as shipping or send a partial refund amount.
+        shipping_products = self._get_shipping_discount_product_ids('ship')
+        additional_charges = self.invoice_line_ids.filtered(
+            lambda line: line.product_id.id in shipping_products and line.sale_line_ids
+            and not any(line.sale_line_ids.mapped('is_delivery')))
+        if additional_charges:
+            raise UserError(_('This credit memo includes a Magento additional charge. '
+                              'Refund the custom charge in Magento before recording it in Odoo.'))
         values = dict()
         ship_charge = self._get_shipping_charge()
         if order.magento_order_id:
