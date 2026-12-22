@@ -325,7 +325,59 @@ class SaleOrder(models.Model):
         }
         # order_vals = self.create_sales_order_vals_ept(order_vals)
         order_vals = self.__update_order_dict(item, instance, order_vals)
+        self._magento_apply_destination_fiscal_position(item, instance, order_vals)
         return order_vals
+
+    def _magento_apply_destination_fiscal_position(self, item, instance, order_vals):
+        """For taxable EU consumer imports, use the configured destination position.
+
+        Odoo's normal lookup prefers a manually configured partner fiscal position
+        and can return no position if the main contact lacks a country, even with
+        a valid delivery address. Do not change the partner or infer a new tax.
+        VAT-registered, exempt, non-EU and Magento-tax-mode cases keep their
+        existing fiscal rules.
+        """
+        item.pop('_sansha_destination_fiscal_position_id', None)
+        item.pop('_sansha_destination_fiscal_position_error', None)
+        if instance.magento_apply_tax_in_order != 'odoo_tax' or (
+                currency_value(item, 'tax_amount', instance.is_order_base_currency, 0.0) <= 0):
+            return
+        company = instance.company_id
+        Partner = self.env['res.partner'].with_company(company)
+        partner = Partner.browse(order_vals.get('partner_id'))
+        invoice = Partner.browse(order_vals.get('partner_invoice_id'))
+        delivery = Partner.browse(order_vals.get('partner_shipping_id')) or invoice
+        if not partner or not delivery or not delivery.country_id:
+            return
+        identities = partner | partner.commercial_partner_id | invoice | invoice.commercial_partner_id | delivery
+        # A VAT number is treated conservatively as a possible B2B case.
+        if any(p.vat for p in identities):
+            return
+        eu = self.env.ref('base.europe').country_ids
+        origin = company.account_fiscal_country_id or company.country_id
+        destination = delivery.country_id
+        if origin not in eu or destination not in eu:
+            return
+
+        Fiscal = self.env['account.fiscal.position'].with_company(company)
+        chosen = Fiscal._get_fiscal_position(partner, delivery)
+        if not chosen or chosen.country_id != destination:
+            positions = Fiscal.search(Fiscal._check_company_domain(company) + [
+                ('auto_apply', '=', True), ('country_id', '=', destination.id),
+            ])
+            chosen = positions._get_first_matching_fpos(delivery)
+        if not chosen or chosen.country_id != destination:
+            # Do not silently use domestic VAT when destination configuration is absent.
+            item['_sansha_destination_fiscal_position_error'] = (
+                "No applicable fiscal position configured for VAT-charged delivery to %s" % destination.code)
+            return
+        if destination != origin and not chosen.tax_ids.filtered(
+                lambda t: t.active and t.type_tax_use == 'sale' and (t.amount or t.amount_type == 'group')):
+            item['_sansha_destination_fiscal_position_error'] = (
+                "Destination fiscal position %s has no configured active sales taxes" % chosen.display_name)
+            return
+        order_vals['fiscal_position_id'] = chosen.id
+        item['_sansha_destination_fiscal_position_id'] = chosen.id
 
     def __update_order_dict(self, item, instance, order_vals):
         payment_info = item.get('extension_attributes').get('order_response')
@@ -488,6 +540,25 @@ class SaleOrder(models.Model):
         expected_total = currency_value(item, 'grand_total', base)
         expected_tax = currency_value(item, 'tax_amount', base)
         mismatches = []
+        destination_error = item.get('_sansha_destination_fiscal_position_error')
+        if destination_error:
+            mismatches.append(destination_error)
+        required_position = item.get('_sansha_destination_fiscal_position_id')
+        if required_position:
+            position = self.env['account.fiscal.position'].browse(required_position)
+            if order.fiscal_position_id != position:
+                mismatches.append("Fiscal position Odoo=%s expected=%s" % (
+                    order.fiscal_position_id.display_name, position.display_name))
+            origin = order.company_id.account_fiscal_country_id or order.company_id.country_id
+            if position.country_id != origin:
+                # The tax amount alone cannot distinguish e.g. France 20%,
+                # Bulgaria 20% and Austria 20%. Check the mapped tax records.
+                actual_taxes = order.order_line.tax_ids.filtered(
+                    lambda t: t.amount or t.amount_type == 'group')
+                unexpected = actual_taxes - position.tax_ids
+                if unexpected:
+                    mismatches.append("Incorrect destination tax IDs %s for %s" % (
+                        unexpected.ids, position.display_name))
         if expected_total is None or currency.compare_amounts(order.amount_total, expected_total):
             mismatches.append("Grand Total Magento=%s Odoo=%s" % (expected_total, order.amount_total))
         if expected_tax is not None and currency.compare_amounts(order.amount_tax, expected_tax):

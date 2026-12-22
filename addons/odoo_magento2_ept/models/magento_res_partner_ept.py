@@ -4,11 +4,6 @@ import json
 from odoo import models, fields, _
 from odoo.exceptions import UserError
 
-key_list = ['name', 'street', 'street2', 'city', 'zip', 'phone', 'state_id', 'country_id',
-            'company_name']
-key_list_without_company = ['name', 'street', 'street2', 'city', 'zip', 'phone', 'state_id', 'country_id', 'parent_id']
-
-
 class MagentoResPartnerEpt(models.Model):
     _name = "magento.res.partner.ept"
     _description = "Magento Res Partner"
@@ -21,6 +16,54 @@ class MagentoResPartnerEpt(models.Model):
     magento_customer_id = fields.Char(string="Magento Customer", help="Magento Customer Id")
     address_id = fields.Char(string="Address", help="Address Id")
 
+    @staticmethod
+    def _email_key(email):
+        return str(email or '').strip().casefold()
+
+    def _magento_main_partner_by_email(self, email, preferred=None):
+        """One identity per exact case-insensitive email, regardless of type/instance."""
+        Partner = self.env['res.partner'].with_context(active_test=False)
+        key = self._email_key(email)
+        if not key:
+            return Partner.browse()
+        domain = [('email', '=ilike', key)]
+        if 'email_normalized' in Partner._fields:
+            domain = ['|', ('email_normalized', '=', key)] + domain
+        matches = Partner.search(domain, order='id').filtered(
+            lambda p: self._email_key(p.email) == key)
+        main = Partner.browse()
+        for candidate in matches:
+            if candidate.parent_id and candidate.type in ('invoice', 'delivery', 'other'):
+                root = candidate.parent_id
+                if self._email_key(root.email) in ('', key):
+                    main |= root
+            else:
+                main |= candidate
+        if not main and matches:
+            # An address email that belongs to another customer is ambiguous.
+            # Do not silently duplicate it or send orders to an unrelated customer.
+            raise UserError(_('Magento email belongs to an address of another customer. Review the contact.'))
+        if preferred and preferred in main and (preferred.active or not main.filtered('active')):
+            return preferred
+        return (main.filtered('active') or main)[:1]
+
+    def _magento_main_links(self, data, instance):
+        identity = data.get('id')
+        if not identity:
+            return self.browse()
+        domain = [('magento_instance_id', '=', instance.id),
+                  ('magento_customer_id', '=', str(identity)),
+                  ('address_id', 'in', [False, ''])]
+        if identity in ('Guest Customer', 'Customer Without Id'):
+            key = self._email_key(data.get('email'))
+            if not key:
+                return self.browse()
+            domain.append(('partner_id.email', '=ilike', key))
+        links = self.with_context(active_test=False).search(domain, order='id')
+        if identity in ('Guest Customer', 'Customer Without Id'):
+            links = links.filtered(lambda link: self._email_key(link.partner_id.email) == key)
+        return links
+
     def create_magento_customer(self, line, is_order=False):
         if is_order:
             data = line
@@ -28,29 +71,37 @@ class MagentoResPartnerEpt(models.Model):
         else:
             data = json.loads(line.data)
             instance = line.instance_id
-        customer = False
-        if data.get('id'):
-            customer = self.__search_customer(id=data.get('id'), email=data.get('email'), instance_id=instance.id)
-        if not customer:
+        data['email'] = str(data.get('email') or '').strip() or False
+        if data['email']:
+            self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))',
+                                ('sansha-magento-email:' + self._email_key(data['email']),))
+            if not self.env.cr.fetchone()[0]:
+                raise UserError(_('Another Magento import is processing this email. Retry the queue.'))
+        links = self._magento_main_links(data, instance)
+        preferred = links[:1].partner_id
+        # The email is authoritative; a Magento ID must not create another
+        # customer or cause a linked address to become the main customer.
+        partner = self._magento_main_partner_by_email(data.get('email'), preferred)
+        if not partner:
+            partner = preferred
+            if partner and partner.parent_id and partner.type in ('invoice', 'delivery', 'other'):
+                partner = partner.parent_id
+        if not partner:
+            if not data.get('email') and data.get('id') in (False, None, 'Guest Customer', 'Customer Without Id'):
+                raise UserError(_('Magento guest customer has no email or stable customer ID.'))
             partner = self._create_odoo_partner(data, instance)
-            values = self._prepare_magento_customer_values(partner_id=partner.id, instance=instance,
-                                                           data=data, customer_id=data.get('id'))
-            customer = self.create(values)
-        data.update({'parent_id': customer.partner_id.id})
+        if data.get('email') and not partner.email:
+            partner.write({'email': data['email']})
+        if links:
+            stale = links.filtered(lambda link: link.partner_id != partner)
+            if stale:
+                stale.write({'partner_id': partner.id})
+        else:
+            self.create(self._prepare_magento_customer_values(
+                partner_id=partner.id, instance=instance, data=data, customer_id=data.get('id')))
+        data['parent_id'] = partner.id
         self._create_customer_addresses(data, instance, is_order=is_order)
         return data
-
-    def __search_customer(self, **kwargs):
-        if kwargs.get('id') in ['Guest Customer', 'Customer Without Id']:
-            return self.search([('partner_id.email', '=', kwargs.get('email')),
-                                ('magento_instance_id', '=', kwargs.get('instance_id'))], limit=1)
-        if kwargs.get('child'):
-            return self.search([('magento_customer_id', '=', kwargs.get('customer_id')),
-                                ('address_id', '=', kwargs.get('id')),
-                                ('magento_instance_id', '=', kwargs.get('instance_id'))], limit=1)
-        else:
-            return self.search([('magento_customer_id', '=', kwargs.get('id')),
-                                ('magento_instance_id', '=', kwargs.get('instance_id'))], limit=1)
 
     @staticmethod
     def _prepare_magento_customer_values(**kwargs):
@@ -79,16 +130,25 @@ class MagentoResPartnerEpt(models.Model):
         }
 
     @staticmethod
-    def _magento_order_address_matches(partner, values):
-        """Compare a saved address with the order snapshot, not merely its mapping ID."""
-        def clean(value):
-            return ' '.join(str(value or '').split()).casefold()
+    def _address_text(value):
+        return ' '.join(str(value or '').split()).casefold()
 
+    def _address_name_matches(self, left, right, primary=False):
+        left, right = self._address_text(left), self._address_text(right)
+        if left == right:
+            return True
+        # Magento sometimes appends a local-script spelling after a comma.
+        # Only relax this for the actual account holder.
+        return bool(primary and left and right and
+                    (left == right.split(',')[0].strip() or right == left.split(',')[0].strip()))
+
+    def _magento_order_address_matches(self, partner, values, primary=False):
         return (
             partner.country_id.id == values.get('country_id')
             and (not values.get('state_id') or partner.state_id.id == values['state_id'])
-            and all(clean(partner[field]) == clean(values.get(field)) for field in
-                    ('name', 'street', 'street2', 'city', 'zip', 'phone'))
+            and self._address_name_matches(partner.name, values.get('name'), primary)
+            and all(self._address_text(partner[field]) == self._address_text(values.get(field)) for field in
+                    ('street', 'street2', 'city', 'zip', 'phone'))
         )
 
     def _magento_resolve_order_address(self, data, address, values, instance, parent):
@@ -113,21 +173,21 @@ class MagentoResPartnerEpt(models.Model):
                 '|', ('partner_id', '=', parent.id),
                      ('partner_id.parent_id', '=', parent.id),
             ], order='id')
-        candidates = Partner.browse()
-        # Prefer an exact, active mapping for this role when possible.
+        # Identical invoice and delivery snapshots can use the same record.
+        # Prefer the primary contact to avoid unnecessary child addresses.
+        candidates = parent
         for linked in links.mapped('partner_id'):
-            if linked.active and (linked == parent or linked.type == kind):
+            if linked.active and (linked == parent or linked.type in ('invoice', 'delivery', 'other')):
                 candidates |= linked
         candidates |= Partner.search([
-            ('parent_id', '=', parent.id), ('type', '=', kind),
+            ('parent_id', '=', parent.id), ('type', 'in', ['invoice', 'delivery', 'other']),
             ('country_id', '=', country.id),
         ], order='id')
-        candidates |= parent
         partner = candidates.filtered(
-            lambda p: self._magento_order_address_matches(p, values))[:1]
+            lambda p: self._magento_order_address_matches(p, values, p == parent))[:1]
         if not partner:
-            child_values = dict(values, parent_id=parent.id)
-            # Odoo derives the company from parent_id; do not relink the customer.
+            child_values = dict(values, parent_id=parent.id, email=False, customer_rank=0)
+            # An address is not a second customer account; never copy the account email.
             child_values.pop('company_name', None)
             partner = Partner.create(child_values)
         if address_id:
@@ -135,8 +195,7 @@ class MagentoResPartnerEpt(models.Model):
                 self.create(self._prepare_magento_customer_values(
                     instance=instance, data=data, customer_id=data.get('id'),
                     address_id=str(address_id), partner_id=partner.id))
-            elif not any(self._magento_order_address_matches(link.partner_id, values)
-                         for link in links):
+            elif links[:1].partner_id != partner:
                 # Correct only stale address links belonging to this customer.
                 # Never alter the main customer mapping (blank address_id).
                 links[:1].write({'partner_id': partner.id})
@@ -144,181 +203,52 @@ class MagentoResPartnerEpt(models.Model):
         return partner
 
     def _create_customer_addresses(self, data, instance, is_order=False):
-        parent_id = data.get('parent_id')
-        parent_partner = self.env['res.partner'].browse(parent_id)
-        company_partner = False
-        for address in data.get('addresses'):
-            if address.get('default_billing', False):
-                partner = False
-                address.update({'store_view': data.get('store_view' or False), 'store_id': data.get('store_id' or False)})
-                values = self._prepare_partner_values(address, instance, parent_id=parent_id)
-                values.update(self._find_state_country(address))
-                if parent_partner.name == f"{address.get('firstname')} {address.get('lastname')}" and not (parent_partner.street or parent_partner.street2 or parent_partner.city or parent_partner.phone or parent_partner.zip):
-                    address_type = self.__get_type(list(address.keys()))
-                    street = self.__merge_street(address.get('street', []))
-                    b_values = {'street': street.get('street'),
-                                'street2': street.get('street2'),
-                                'city': address.get('city', ''),
-                                'phone': address.get('telephone', ''),
-                                'zip': address.get('postcode', ''),
-                                'type': address_type,
-                                'vat': address.get('vat_id', '') or address.get('taxvat', '')}
-                    b_values.update(self._find_state_country(address))
-                    parent_partner.write(b_values)
-                    company_name = address.get('company', False)
-                    if company_name:
-                        if instance.import_customer_as_company:
-                            company_partner = self.env['res.partner'].search([('name', '=', company_name)], limit = 1)
-                            if not company_partner:
-                                company_partner = self.env['res.partner'].create(
-                                    {'name': company_name, 'is_company': True, 'is_magento_customer': True})
-                            if not parent_partner.parent_id:
-                                parent_partner.write({'parent_id': company_partner.id})
-                        else:
-                            parent_partner.write({'company_name': company_name})
-                    partner = parent_partner
-                if is_order:
-                    self._magento_resolve_order_address(data, address, values, instance, parent_partner)
-                    continue
-                if not partner:
+        parent = self.env['res.partner'].browse(data['parent_id'])
+        addresses = data.get('addresses') or []
+        # Billing first lets a new contact hold its own physical address.
+        addresses = sorted(addresses, key=lambda a: not a.get('default_billing', False))
+        for source in addresses:
+            address = dict(source)
+            address.update({'store_view': data.get('store_view'), 'store_id': data.get('store_id')})
+            if not is_order:
+                address['_sansha_customer_address_id'] = address.get('id')
+            # Customer API includes false default flags; only true flags identify roles.
+            for flag in ('default_billing', 'default_shipping'):
+                if not address.get(flag):
+                    address.pop(flag, None)
+            values = self._prepare_partner_values(address, instance, parent_id=parent.id)
+            values.update(self._find_state_country(address))
+            if address.get('default_billing') and not (parent.street or parent.street2 or parent.city or parent.zip) \
+                    and self._address_name_matches(parent.name, values['name'], primary=True) \
+                    and (not parent.country_id or parent.country_id.id == values['country_id']) \
+                    and (not parent.phone or self._address_text(parent.phone) == self._address_text(values.get('phone'))):
+                # Enrich a blank primary card without changing its name or type.
+                patch = {key: values[key] for key in ('street', 'street2', 'city', 'zip', 'phone', 'country_id', 'state_id')}
+                if values.get('vat') and not parent.vat:
+                    patch['vat'] = values['vat']
+                company_name = values.get('company_name')
+                if company_name and not parent.is_company and not parent.parent_id:
                     if instance.import_customer_as_company:
-                        company_name = address.get('company', False)
-                        if company_name:
-                            company_partner = self.env['res.partner'].search([('name', '=', company_name)], limit = 1)
-                        if company_partner:
-                            values.update({'parent_id': company_partner.id})
-                        partner = self.env['res.partner']._find_partner_ept(values, key_list=key_list_without_company)
-                    else:
-                        partner = self.env['res.partner']._find_partner_ept(values, key_list=key_list)
-                if not partner:
-                    company = values.get('company_name', '')
-                    vat = values.get('vat')
-                    values.update({'parent_id': parent_id})
-                    if 'company_name' in list(values.keys()):
-                        # We will delete the company_name key form the dictionary,
-                        # If we pass that key then odoo will update the value of company_name to False.
-                        values.pop('company_name')
-                    partner = parent_partner
-                    if vat:
-                        partner.write({'vat': vat})
-                    if company:
-                        # We will write company_name because we can not pass the company_name and
-                        # parent_id together when we write the customer.
-                        if instance.import_customer_as_company:
-                            company_id = self.env['res.partner'].search([('name', '=', company)], limit = 1)
-                            if company_id:
-                                if not company_id.parent_id:
-                                    if parent_partner.parent_id and not parent_partner.parent_id == company_id:
-                                        company_id.write({'parent_id': parent_partner.parent_id.id})
-                                    elif parent_partner not in company_id.child_ids:
-                                        company_id.write({'parent_id': parent_partner.id})
-                            else:
-                                if parent_partner.parent_id:
-                                    company_id = self.env['res.partner'].create(
-                                        {'name': company, 'is_company': True, 'is_magento_customer': True,
-                                         'parent_id': parent_partner.parent_id.id})
-                                else:
-                                    company_id = self.env['res.partner'].create(
-                                        {'name': company, 'is_company': True, 'is_magento_customer': True,
-                                         'parent_id': parent_partner.id})
-                            partner.write({'parent_id': company_id.id})
-                        else:
-                            partner.write({'company_name': company})
-                customer = self.__search_customer(child=True, id=address.get('id'),
-                                                  customer_id=address.get('customer_id'),
-                                                  instance_id=instance.id)
-                if not customer:
-                    # If customer not found in layer then we will create the customer in layer.
-                    layer_values = self._prepare_magento_customer_values(instance=instance, data=data,
-                                                                         customer_id=address.get(
-                                                                             'customer_id'),
-                                                                         address_id=address.get('id'),
-                                                                         partner_id=partner.id)
-                    customer.create(layer_values)
-                data.update({values.get('type'): partner.id})
-        for address in data.get('addresses'):
-            if not address.get('default_billing', False):
-                address.update({'store_view': data.get('store_view' or False), 'store_id': data.get('store_id' or False)})
-                values = self._prepare_partner_values(address, instance, parent_id=parent_id)
-                values.update(self._find_state_country(address))
-                if is_order:
-                    self._magento_resolve_order_address(data, address, values, instance, parent_partner)
-                    continue
-                if instance.import_customer_as_company:
-                    company_name = address.get('company', False)
-                    if company_name:
-                        company_partner = self.env['res.partner'].search([('name', '=', company_name)], limit = 1)
-                    if company_partner:
-                        values.update({'parent_id': company_partner.id})
-                    partner = self.env['res.partner']._find_partner_ept(values, key_list=key_list_without_company)
-                else:
-                    partner = self.env['res.partner']._find_partner_ept(values, key_list=key_list)
-                # if (partner.parent_name == values.get('company_name',
-                #                                       '') and instance.import_customer_as_company) or not partner:
-                if not partner:
-                    company = values.get('company_name', '')
-                    vat = values.get('vat')
-                    values.update({'parent_id': parent_id})
-                    if 'company_name' in list(values.keys()):
-                        # We will delete the company_name key form the dictionary,
-                        # If we pass that key then odoo will update the value of company_name to False.
-                        values.pop('company_name')
-                    partner = parent_partner
-                    if vat:
-                        partner.write({'vat': vat})
-                    if company:
-                        # We will write company_name because we can not pass the company_name and
-                        # parent_id together when we write the customer.
-                        if instance.import_customer_as_company:
-                            company_id = self.env['res.partner'].search([('name', '=', company)], limit = 1)
-                            if company_id:
-                                if not company_id.parent_id:
-                                    if parent_partner.parent_id and not parent_partner.parent_id == company_id:
-                                        company_id.write({'parent_id': parent_partner.parent_id.id})
-                                    elif parent_partner not in company_id.child_ids:
-                                        company_id.write({'parent_id': parent_partner.id})
-                            else:
-                                if parent_partner.parent_id:
-                                    company_id = self.env['res.partner'].create(
-                                        {'name': company, 'is_company': True, 'is_magento_customer': True,
-                                         'parent_id': parent_partner.parent_id.id})
-                                else:
-                                    company_id = self.env['res.partner'].create(
-                                        {'name': company, 'is_company': True, 'is_magento_customer': True,
-                                         'parent_id': parent_partner.id})
-                            partner.write({'parent_id': company_id.id})
-                        else:
-                            partner.write({'company_name': company})
-                customer = self.__search_customer(child=True, id=address.get('id'),
-                                                  customer_id=address.get('customer_id'),
-                                                  instance_id=instance.id)
-                if not customer:
-                    # If customer not found in layer then we will create the customer in layer.
-                    layer_values = self._prepare_magento_customer_values(instance=instance, data=data,
-                                                                         customer_id=address.get(
-                                                                             'customer_id'),
-                                                                         address_id=address.get('id'),
-                                                                         partner_id=partner.id)
-                    customer.create(layer_values)
-                data.update({values.get('type'): partner.id})
+                        Company = self.env['res.partner']
+                        company = Company.search([('name', '=', company_name), ('is_company', '=', True)], limit=1)
+                        if not company:
+                            company = Company.create({'name': company_name, 'is_company': True,
+                                                      'is_magento_customer': True})
+                        patch['parent_id'] = company.id
+                    elif not parent.company_name:
+                        patch['company_name'] = company_name
+                parent.write(patch)
+            self._magento_resolve_order_address(data, address, values, instance, parent)
+            if address.get('default_billing') and address.get('default_shipping'):
+                data['delivery'] = data['invoice']
         return True
 
     def _create_odoo_partner(self, data, instance):
-        partner = self.env['res.partner']
-        partner = partner.search([('email', '=ilike', data.get('email'))])
-        if len(partner) > 1:
-            # If we found more than 1 customer with same email then we are getting
-            # any one customer from it which have not parent_id set.
-            partner = partner.search([('email', '=', data.get('email')),
-                                      ('parent_id', '=', False)], limit=1)
+        partner = self._magento_main_partner_by_email(data.get('email'))
         if not partner:
-            # Add contact=True to identify the address type. Remove the keys from the contact
-            # type customer to make the identification of customer easily.
             data.update({'contact': True})
-            if 'default_billing' in list(data.keys()):
-                del data['default_billing']
-            if 'default_shipping' in list(data.keys()):
-                del data['default_shipping']
+            data.pop('default_billing', None)
+            data.pop('default_shipping', None)
             values = self._prepare_partner_values(data, instance)
             values.update(self._find_state_country(data))
             partner = self.env['res.partner'].create(values)
