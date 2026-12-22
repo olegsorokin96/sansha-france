@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # See LICENSE file for full copyright and licensing details.
 import json
-from odoo import models, fields
+from odoo import models, fields, _
+from odoo.exceptions import UserError
 
 key_list = ['name', 'street', 'street2', 'city', 'zip', 'phone', 'state_id', 'country_id',
             'company_name']
@@ -36,7 +37,7 @@ class MagentoResPartnerEpt(models.Model):
                                                            data=data, customer_id=data.get('id'))
             customer = self.create(values)
         data.update({'parent_id': customer.partner_id.id})
-        self._create_customer_addresses(data, instance)
+        self._create_customer_addresses(data, instance, is_order=is_order)
         return data
 
     def __search_customer(self, **kwargs):
@@ -77,7 +78,72 @@ class MagentoResPartnerEpt(models.Model):
             'state_id': state.id
         }
 
-    def _create_customer_addresses(self, data, instance):
+    @staticmethod
+    def _magento_order_address_matches(partner, values):
+        """Compare a saved address with the order snapshot, not merely its mapping ID."""
+        def clean(value):
+            return ' '.join(str(value or '').split()).casefold()
+
+        return (
+            partner.country_id.id == values.get('country_id')
+            and (not values.get('state_id') or partner.state_id.id == values['state_id'])
+            and all(clean(partner[field]) == clean(values.get(field)) for field in
+                    ('name', 'street', 'street2', 'city', 'zip', 'phone'))
+        )
+
+    def _magento_resolve_order_address(self, data, address, values, instance, parent):
+        """Keep the original customer; resolve a role-specific order address under it.
+
+        An existing mapping can be wrong or stale. Never rewrite a historical address
+        or attach another customer's contact just because an address ID matches.
+        """
+        Partner = self.env['res.partner']
+        kind = values['type']
+        country = self.env['res.country'].browse(values.get('country_id'))
+        if not country or country.code.upper() != (address.get('country_id') or '').upper():
+            raise UserError(_('Magento order address has no valid country.'))
+        # A customer-address ID is stable; an order-address entity ID is not.
+        address_id = address.get('_sansha_customer_address_id')
+        links = self.browse()
+        if address_id:
+            links = self.search([
+                ('magento_instance_id', '=', instance.id),
+                ('magento_customer_id', '=', str(data.get('id'))),
+                ('address_id', '=', str(address_id)),
+                '|', ('partner_id', '=', parent.id),
+                     ('partner_id.parent_id', '=', parent.id),
+            ], order='id')
+        candidates = Partner.browse()
+        # Prefer an exact, active mapping for this role when possible.
+        for linked in links.mapped('partner_id'):
+            if linked.active and (linked == parent or linked.type == kind):
+                candidates |= linked
+        candidates |= Partner.search([
+            ('parent_id', '=', parent.id), ('type', '=', kind),
+            ('country_id', '=', country.id),
+        ], order='id')
+        candidates |= parent
+        partner = candidates.filtered(
+            lambda p: self._magento_order_address_matches(p, values))[:1]
+        if not partner:
+            child_values = dict(values, parent_id=parent.id)
+            # Odoo derives the company from parent_id; do not relink the customer.
+            child_values.pop('company_name', None)
+            partner = Partner.create(child_values)
+        if address_id:
+            if not links:
+                self.create(self._prepare_magento_customer_values(
+                    instance=instance, data=data, customer_id=data.get('id'),
+                    address_id=str(address_id), partner_id=partner.id))
+            elif not any(self._magento_order_address_matches(link.partner_id, values)
+                         for link in links):
+                # Correct only stale address links belonging to this customer.
+                # Never alter the main customer mapping (blank address_id).
+                links[:1].write({'partner_id': partner.id})
+        data[kind] = partner.id
+        return partner
+
+    def _create_customer_addresses(self, data, instance, is_order=False):
         parent_id = data.get('parent_id')
         parent_partner = self.env['res.partner'].browse(parent_id)
         company_partner = False
@@ -111,6 +177,9 @@ class MagentoResPartnerEpt(models.Model):
                         else:
                             parent_partner.write({'company_name': company_name})
                     partner = parent_partner
+                if is_order:
+                    self._magento_resolve_order_address(data, address, values, instance, parent_partner)
+                    continue
                 if not partner:
                     if instance.import_customer_as_company:
                         company_name = address.get('company', False)
@@ -172,6 +241,9 @@ class MagentoResPartnerEpt(models.Model):
                 address.update({'store_view': data.get('store_view' or False), 'store_id': data.get('store_id' or False)})
                 values = self._prepare_partner_values(address, instance, parent_id=parent_id)
                 values.update(self._find_state_country(address))
+                if is_order:
+                    self._magento_resolve_order_address(data, address, values, instance, parent_partner)
+                    continue
                 if instance.import_customer_as_company:
                     company_name = address.get('company', False)
                     if company_name:

@@ -253,6 +253,9 @@ class SaleOrder(models.Model):
                 'lastname': item.get('billing_address').get('lastname'),
             })
         b_address = self.__update_partner_address_dict(customers, item.get('billing_address'))
+        # The order payload section is authoritative even if address_type is absent.
+        b_address.pop('default_shipping', None)
+        b_address['default_billing'] = True
         addresses.append(b_address)
         ship_assign = item.get('extension_attributes', dict()).get('shipping_assignments')
         for ship_addr in ship_assign:
@@ -260,6 +263,8 @@ class SaleOrder(models.Model):
                     ship_addr.get('shipping', {}).keys()):
                 ship_addr = ship_addr.get('shipping', dict()).get('address')
                 s_address = self.__update_partner_address_dict(customers, ship_addr)
+                s_address.pop('default_billing', None)
+                s_address['default_shipping'] = True
                 addresses.append(s_address)
         customers.update({'addresses': addresses})
         item.update(customers)
@@ -285,6 +290,7 @@ class SaleOrder(models.Model):
             'postcode': addresses.get('postcode'),
             'company': addresses.get('company', False),
             'id': addresses.get('customer_address_id') or addresses.get('entity_id'),
+            '_sansha_customer_address_id': addresses.get('customer_address_id'),
             'website_id': item.get('website_id'),
             'customer_id': item.get('id'),
             'region': {
