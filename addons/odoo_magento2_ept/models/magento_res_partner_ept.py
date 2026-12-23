@@ -142,14 +142,72 @@ class MagentoResPartnerEpt(models.Model):
         return bool(primary and left and right and
                     (left == right.split(',')[0].strip() or right == left.split(',')[0].strip()))
 
+    def _magento_placeholder_name(self, partner, values):
+        """Only an email standing in for a name, on the same account."""
+        key = self._email_key(partner.email)
+        return bool(not partner.is_company and key
+                    and self._email_key(partner.name) == key
+                    and self._email_key(values.get('email')) == key
+                    and self._address_text(values.get('name'))
+                    and '@' not in str(values.get('name') or '')
+                    and values['type'] == 'invoice')
+
+    def _magento_street_key(self, street, street2, city, zip_code):
+        """Ignore a repeated postal/city line; preserve real apartment/address text."""
+        line1, line2 = self._address_text(street), self._address_text(street2)
+        city, zip_code = self._address_text(city), self._address_text(zip_code)
+        if city and zip_code and line2 in (f'{zip_code} {city}', f'{city} {zip_code}'):
+            line2 = ''
+        # A street split across two fields is equivalent to the same words on one line.
+        return ' '.join((line1 + ' ' + line2).split())
+
+    @staticmethod
+    def _magento_phone_key(phone):
+        return ''.join(c for c in str(phone or '') if c.isdigit())
+
     def _magento_order_address_matches(self, partner, values, primary=False):
-        return (
-            partner.country_id.id == values.get('country_id')
-            and (not values.get('state_id') or partner.state_id.id == values['state_id'])
-            and self._address_name_matches(partner.name, values.get('name'), primary)
-            and all(self._address_text(partner[field]) == self._address_text(values.get(field)) for field in
-                    ('street', 'street2', 'city', 'zip', 'phone'))
-        )
+        country = values.get('country_id')
+        if not country or (partner.country_id and partner.country_id.id != country):
+            return False
+        if not partner.country_id and not primary:
+            return False
+        if partner.state_id and values.get('state_id') and partner.state_id.id != values['state_id']:
+            return False
+        if not (self._address_name_matches(partner.name, values.get('name'), primary)
+                or (primary and self._magento_placeholder_name(partner, values))):
+            return False
+        street = self._magento_street_key(partner.street, partner.street2, partner.city, partner.zip)
+        source_street = self._magento_street_key(values.get('street'), values.get('street2'),
+                                                values.get('city'), values.get('zip'))
+        if not street or street != source_street:
+            return False
+        if not all(self._address_text(partner[field]) == self._address_text(values.get(field)) for field in ('city', 'zip')):
+            return False
+        # A missing country can only be filled on a positively identified main person
+        # at a complete matching physical address; never infer country from a name alone.
+        if not partner.country_id and not (self._address_text(partner.city) and self._address_text(partner.zip)
+                                          and self._email_key(partner.email)
+                                          and self._email_key(partner.email) == self._email_key(values.get('email'))):
+            return False
+        if partner.vat and values.get('vat') and self._address_text(partner.vat) != self._address_text(values['vat']):
+            return False
+        # Formatting and a missing phone are not new physical addresses; a different
+        # nonempty phone may identify another recipient and is not silently discarded.
+        phone, source_phone = self._magento_phone_key(partner.phone), self._magento_phone_key(values.get('phone'))
+        return not (phone and source_phone and phone != source_phone)
+
+    def _magento_enrich_matching_primary(self, partner, values):
+        """Fill only absent values and replace a verified email-name placeholder."""
+        patch = {}
+        if self._magento_placeholder_name(partner, values):
+            patch['name'] = values['name']
+        for field in ('country_id', 'state_id', 'phone', 'vat'):
+            if not partner[field] and values.get(field):
+                patch[field] = values[field]
+        if values.get('company_name') and not partner.is_company and not partner.company_name:
+            patch['company_name'] = values['company_name']
+        if patch:
+            partner.write(patch)
 
     def _magento_resolve_order_address(self, data, address, values, instance, parent):
         """Keep the original customer; resolve a role-specific order address under it.
@@ -185,8 +243,10 @@ class MagentoResPartnerEpt(models.Model):
         ], order='id')
         partner = candidates.filtered(
             lambda p: self._magento_order_address_matches(p, values, p == parent))[:1]
+        if partner == parent:
+            self._magento_enrich_matching_primary(partner, values)
         if not partner:
-            child_values = dict(values, parent_id=parent.id, email=False, customer_rank=0)
+            child_values = dict(values, parent_id=parent.id, email=False, customer_rank=0, is_company=False)
             # An address is not a second customer account; never copy the account email.
             child_values.pop('company_name', None)
             partner = Partner.create(child_values)
@@ -219,24 +279,23 @@ class MagentoResPartnerEpt(models.Model):
             values = self._prepare_partner_values(address, instance, parent_id=parent.id)
             values.update(self._find_state_country(address))
             if address.get('default_billing') and not (parent.street or parent.street2 or parent.city or parent.zip) \
-                    and self._address_name_matches(parent.name, values['name'], primary=True) \
+                    and (self._address_name_matches(parent.name, values['name'], primary=True) \
+                         or self._magento_placeholder_name(parent, values)) \
                     and (not parent.country_id or parent.country_id.id == values['country_id']) \
-                    and (not parent.phone or self._address_text(parent.phone) == self._address_text(values.get('phone'))):
-                # Enrich a blank primary card without changing its name or type.
+                    and (not parent.phone or not values.get('phone') or self._magento_phone_key(parent.phone) == self._magento_phone_key(values.get('phone'))):
+                # Enrich a blank primary card; replace only an email-name placeholder.
                 patch = {key: values[key] for key in ('street', 'street2', 'city', 'zip', 'phone', 'country_id', 'state_id')}
+                if parent.phone and not values.get('phone'):
+                    patch.pop('phone', None)
+                if parent.state_id and not values.get('state_id'):
+                    patch.pop('state_id', None)
                 if values.get('vat') and not parent.vat:
                     patch['vat'] = values['vat']
+                if self._magento_placeholder_name(parent, values):
+                    patch['name'] = values['name']
                 company_name = values.get('company_name')
-                if company_name and not parent.is_company and not parent.parent_id:
-                    if instance.import_customer_as_company:
-                        Company = self.env['res.partner']
-                        company = Company.search([('name', '=', company_name), ('is_company', '=', True)], limit=1)
-                        if not company:
-                            company = Company.create({'name': company_name, 'is_company': True,
-                                                      'is_magento_customer': True})
-                        patch['parent_id'] = company.id
-                    elif not parent.company_name:
-                        patch['company_name'] = company_name
+                if company_name and not parent.is_company and not parent.company_name:
+                    patch['company_name'] = company_name
                 parent.write(patch)
             self._magento_resolve_order_address(data, address, values, instance, parent)
             if address.get('default_billing') and address.get('default_shipping'):
@@ -251,7 +310,8 @@ class MagentoResPartnerEpt(models.Model):
             data.pop('default_shipping', None)
             values = self._prepare_partner_values(data, instance)
             values.update(self._find_state_country(data))
-            partner = self.env['res.partner'].create(values)
+            vals = dict(values, is_company=False, parent_id=False, type='contact')
+            partner = self.env['res.partner'].create(vals)
         return partner
 
     @staticmethod
