@@ -557,9 +557,21 @@ class SaleOrder(models.Model):
         payment = item.get('payment') or {}
         if (payment.get('method') != 'banktransfer'
                 or order.magento_payment_method_id.payment_method_code != 'banktransfer'
-                or item.get('customer_is_guest') not in (False, 0, '0')
                 or not item.get('customer_id')):
             return False
+        # Magento order 20000001562 and the other French B2B queue entries
+        # mark a wholesale-group customer with a real Magento customer ID as
+        # guest (customer_is_guest=1). This bit alone is not reliable. Accept
+        # that exact combination only on the already verified B2B website;
+        # ordinary guests, other groups and unidentified customers stay strict.
+        guest = item.get('customer_is_guest')
+        if guest not in (False, 0, '0'):
+            customer_id = str(item.get('customer_id') or '')
+            if (guest not in (True, 1, '1')
+                    or str(item.get('customer_group_id')) != '2'
+                    or not customer_id.isascii() or not customer_id.isdecimal()
+                    or int(customer_id) <= 0):
+                return False
         if not order.auto_workflow_process_id or order.auto_workflow_process_id.register_payment:
             return False
         origin = order.company_id.account_fiscal_country_id or order.company_id.country_id
