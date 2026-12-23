@@ -532,6 +532,76 @@ class SaleOrder(models.Model):
             lines.create(vals)
         return True
 
+    def _magento_fr_b2b_net_invoice(self, item, instance, order):
+        """Narrow Sansha policy: domestic French B2B, bank transfer AFTER Odoo invoice.
+
+        All other imports retain the original Magento gross/VAT comparison.
+        Use the mapped website, exact Magento store identity and both source
+        order addresses, never the order number, email, tax rate or pricelist.
+        """
+        # Verified on Sansha France Stage (website 7, three language views).
+        stores = {'20': 'b2beu_fr', '7': 'b2beu_en', '21': 'b2beu_es'}
+        store_id = str(item.get('store_id'))
+        if store_id not in stores:
+            return False
+        store = order.store_id
+        website = store.magento_website_id
+        if not (store and store.magento_storeview_id == store_id
+                and store.magento_storeview_code == stores[store_id]
+                and website.magento_website_id == '7' and website.name == 'b2b_eu'
+                and website == order.magento_website_id
+                and store.magento_instance_id == instance
+                and order.magento_instance_id == instance
+                and instance.magento_apply_tax_in_order == 'odoo_tax'):
+            return False
+        payment = item.get('payment') or {}
+        if (payment.get('method') != 'banktransfer'
+                or order.magento_payment_method_id.payment_method_code != 'banktransfer'
+                or item.get('customer_is_guest') not in (False, 0, '0')
+                or not item.get('customer_id')):
+            return False
+        if not order.auto_workflow_process_id or order.auto_workflow_process_id.register_payment:
+            return False
+        origin = order.company_id.account_fiscal_country_id or order.company_id.country_id
+        if (order.company_id != instance.company_id or origin.code != 'FR'
+                or (item.get('billing_address') or {}).get('country_id') != 'FR'
+                or order.partner_invoice_id.country_id.code != 'FR'
+                or order.partner_shipping_id.country_id.code != 'FR'):
+            return False
+        shipping = (item.get('extension_attributes') or {}).get('shipping_assignments') or []
+        if not shipping or any(
+                (((a.get('shipping') or {}).get('address') or {}).get('country_id') != 'FR')
+                for a in shipping):
+            return False
+        # Both currencies must agree that nothing has been charged/refunded.
+        # Missing optional Magento paid/refunded fields are normal for a bank
+        # transfer order; a nonzero value is never treated as an HT order.
+        for value in (item.get('tax_amount'), item.get('base_tax_amount'),
+                      item.get('total_paid'), item.get('base_total_paid'),
+                      item.get('total_refunded'), item.get('base_total_refunded'),
+                      payment.get('amount_paid'), payment.get('base_amount_paid')):
+            if value is not None and float(value) != 0.0:
+                return False
+        base = instance.is_order_base_currency
+        total = currency_value(item, 'grand_total', base)
+        tax = currency_value(item, 'tax_amount', base)
+        if total is None or total <= 0 or tax != 0.0:
+            return False
+        # Refuse ambiguous header discounts/fees: applying only an HT check
+        # to a tax-free adjustment could overstate the actual invoice VAT.
+        if (not order.currency_id.is_zero(unallocated_discount(
+                item, item.get('_sansha_allocated_discount', 0.0), base))
+                or additional_charge_rows(item, base, order.currency_id.rounding)):
+            return False
+        position_country = order.fiscal_position_id.country_id
+        if position_country and position_country != origin:
+            return False
+        taxes = order.order_line.tax_ids.filtered(
+            lambda t: t.amount or t.amount_type == 'group')
+        if not taxes or any(t.country_id != origin for t in taxes):
+            return False
+        return True
+
     def _magento_validate_import_amounts(self, item, instance, log_line, line_id):
         """Never auto-confirm/invoice/pay a Magento order with different totals."""
         order = item['sale_order_id']
@@ -559,10 +629,18 @@ class SaleOrder(models.Model):
                 if unexpected:
                     mismatches.append("Incorrect destination tax IDs %s for %s" % (
                         unexpected.ids, position.display_name))
-        if expected_total is None or currency.compare_amounts(order.amount_total, expected_total):
-            mismatches.append("Grand Total Magento=%s Odoo=%s" % (expected_total, order.amount_total))
-        if expected_tax is not None and currency.compare_amounts(order.amount_tax, expected_tax):
-            mismatches.append("VAT Magento=%s Odoo=%s" % (expected_tax, order.amount_tax))
+        # No change to the original check except for explicitly identified,
+        # unpaid, domestic French B2B orders with zero Magento VAT.
+        if (expected_tax == 0.0 and expected_total is not None
+                and self._magento_fr_b2b_net_invoice(item, instance, order)):
+            if currency.compare_amounts(order.amount_untaxed, expected_total):
+                mismatches.append("French B2B Net Total Magento=%s Odoo=%s" % (
+                    expected_total, order.amount_untaxed))
+        else:
+            if expected_total is None or currency.compare_amounts(order.amount_total, expected_total):
+                mismatches.append("Grand Total Magento=%s Odoo=%s" % (expected_total, order.amount_total))
+            if expected_tax is not None and currency.compare_amounts(order.amount_tax, expected_tax):
+                mismatches.append("VAT Magento=%s Odoo=%s" % (expected_tax, order.amount_tax))
         if not mismatches:
             return True
         log_line.create_common_log_line_ept(
