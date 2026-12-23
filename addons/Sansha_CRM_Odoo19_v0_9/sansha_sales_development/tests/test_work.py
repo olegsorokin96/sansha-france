@@ -57,7 +57,11 @@ class TestWork(TestCampaign):
         contact = entry.contact_ids.with_user(self.employee)
         self.assertEqual(contact.completed_task_count, 1)
         self.assertEqual(contact.author_id, self.employee)
-        self.assertFalse(activity.exists())
+        # Odoo 19 archives completed activities to preserve their history.
+        remaining = activity.exists()
+        self.assertFalse(remaining.filtered("active"))
+        if remaining:
+            self.assertEqual(remaining.feedback, "Completed call")
         with self.assertRaises(AccessError):
             contact.write({'note': 'Rewrite history'})
         with self.assertRaises(AccessError):

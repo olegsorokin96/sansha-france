@@ -193,8 +193,10 @@ class Opportunity(models.Model):
     def action_account_history(self):
         self.ensure_one()
         self.check_access('read')
-        return {'type': 'ir.actions.act_window', 'name': _('Customer History'), 'res_model': self._name,
-                'view_mode': 'list,form', 'domain': [('account_key', '=', self.account_key), ('company_id', '=', self.company_id.id)], 'context': {}}
+        partner = self.partner_id.with_company(self.company_id)
+        action = partner.action_sd_customer_history()
+        action['context']['allowed_company_ids'] = [self.company_id.id]
+        return action
 
     def action_new_commitment(self):
         self.ensure_one()
