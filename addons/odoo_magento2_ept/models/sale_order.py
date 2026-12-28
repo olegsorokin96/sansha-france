@@ -144,7 +144,6 @@ class SaleOrder(models.Model):
         order_line = self.env['sale.order.line']
         if is_processed:
             customers = self.__update_partner_dict(item, instance)
-            self._magento_snapshot_existing_b2b_vat(item, instance, customers)
             data = self.env['magento.res.partner.ept'].create_magento_customer(customers, True)
             item.update(data)
             is_processed = self.__find_order_warehouse(item, log_line, line_id)
@@ -269,6 +268,9 @@ class SaleOrder(models.Model):
                 addresses.append(s_address)
         customers.update({'addresses': addresses})
         item.update(customers)
+        # Shared preparation path, including the bundle add-on's overridden
+        # create_sale_order_ept. Capture VAT before any customer/address writes.
+        self._magento_snapshot_existing_b2b_vat(item, instance, customers)
         return customers
 
     @staticmethod
@@ -660,7 +662,7 @@ class SaleOrder(models.Model):
         return True
 
     def _magento_b2b_net_invoice(self, item, instance, order):
-        """Sansha B2B: bank transfer AFTER the final Odoo invoice, in any country.
+        """Sansha domestic French B2B: bank transfer AFTER the final Odoo invoice.
 
         All other imports retain the original Magento gross/VAT comparison.
         Use the verified B2B website, exact store identity and original addresses,
@@ -743,22 +745,16 @@ class SaleOrder(models.Model):
             lambda t: t.amount or t.amount_type == 'group')
         if not taxes:
             return False
-        if destination == origin:
-            # Preserve the existing domestic B2B rule.
-            if position_country and position_country != origin:
-                return False
-            if any(t.country_id != origin for t in taxes):
-                return False
-        else:
-            # Odoo OSS taxes can have the company's country_id (FR even for
-            # Spanish or Bulgarian VAT). Validate the actual mapped tax IDs,
-            # not the numeric rate or account.tax.country_id alone. Positive
-            # VAT abroad requires an explicit destination fiscal position.
-            # Genuine VAT-exempt orders still pass the ordinary strict check.
-            if not position or position_country != destination:
-                return False
-            if taxes - position.tax_ids:
-                return False
+        # Only French domestic B2B may differ from the Magento gross total.
+        # Never let a foreign B2B import with zero Magento VAT silently use
+        # a positive OSS tax, even when the exemption selection was skipped.
+        # Foreign zero-VAT orders use the ordinary strict gross/VAT check.
+        if origin.code != 'FR' or destination != origin or billing_country != origin:
+            return False
+        if position_country and position_country != origin:
+            return False
+        if any(t.country_id != origin for t in taxes):
+            return False
         return True
 
     def _magento_validate_import_amounts(self, item, instance, log_line, line_id):
