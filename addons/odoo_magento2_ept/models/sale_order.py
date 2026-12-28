@@ -268,6 +268,9 @@ class SaleOrder(models.Model):
                 addresses.append(s_address)
         customers.update({'addresses': addresses})
         item.update(customers)
+        # Shared preparation path, including the bundle add-on's overridden
+        # create_sale_order_ept. Capture VAT before any customer/address writes.
+        self._magento_snapshot_existing_b2b_vat(item, instance, customers)
         return customers
 
     @staticmethod
@@ -326,7 +329,133 @@ class SaleOrder(models.Model):
         # order_vals = self.create_sales_order_vals_ept(order_vals)
         order_vals = self.__update_order_dict(item, instance, order_vals)
         self._magento_apply_destination_fiscal_position(item, instance, order_vals)
+        self._magento_apply_verified_b2b_eu_position(item, instance, order_vals)
         return order_vals
+
+    @staticmethod
+    def _magento_normalized_vat(value):
+        # Normalize formatting only, not a missing or unqualified tax ID.
+        value = ''.join(str(value or '').upper().split()).replace('-', '').replace('.', '')
+        return value if value.isascii() and value.isalnum() and len(value) > 4 else ''
+
+    def _magento_verified_b2b_channel(self, item, instance):
+        """The verified Sansha EU wholesale checkout, with tax billed later."""
+        stores = {'20': 'b2beu_fr', '7': 'b2beu_en', '21': 'b2beu_es'}
+        store_id = str(item.get('store_id'))
+        if store_id not in stores or instance.magento_apply_tax_in_order != 'odoo_tax':
+            return False
+        store = item.get('store_view')
+        if not store or store.magento_storeview_id != store_id or store.magento_storeview_code != stores[store_id]:
+            return False
+        website = store.magento_website_id
+        if website.magento_website_id != '7' or website.name != 'b2b_eu' or store.magento_instance_id != instance:
+            return False
+        identity = str(item.get('customer_id') or '')
+        guest = item.get('customer_is_guest')
+        if not identity.isascii() or not identity.isdecimal() or int(identity) <= 0:
+            return False
+        if guest not in (False, 0, '0') and (guest not in (True, 1, '1') or str(item.get('customer_group_id')) != '2'):
+            return False
+        payment = item.get('payment') or {}
+        workflow = item.get('workflow_id')
+        if payment.get('method') != 'banktransfer' or not workflow or workflow.register_payment:
+            return False
+        base = instance.is_order_base_currency
+        if currency_value(item, 'tax_amount', base) != 0.0:
+            return False
+        for value in (item.get('tax_amount'), item.get('base_tax_amount'),
+                      item.get('total_paid'), item.get('base_total_paid'),
+                      item.get('total_refunded'), item.get('base_total_refunded'),
+                      payment.get('amount_paid'), payment.get('base_amount_paid')):
+            if value is not None and float(value) != 0.0:
+                return False
+        return True
+
+    def _magento_snapshot_existing_b2b_vat(self, item, instance, customers):
+        """Read the pre-import customer VAT; never trust a VAT from this order.
+
+        Sansha staff verify the certificate before recording the VAT in Odoo.
+        Do not change the existing email/ID selection or partner fields.
+        """
+        item.pop('_sansha_existing_b2b_vat', None)
+        item.pop('_sansha_b2b_exempt_position_id', None)
+        if not self._magento_verified_b2b_channel(item, instance):
+            return
+        Mapper = self.env['magento.res.partner.ept']
+        preferred = Mapper._magento_main_links(customers, instance)[:1].partner_id
+        existing = Mapper._magento_main_partner_by_email(customers.get('email'), preferred)
+        if not existing or not existing.active:
+            return
+        taxpayer = existing.commercial_partner_id
+        vat = self._magento_normalized_vat(taxpayer.vat)
+        if vat and taxpayer.country_id:
+            item['_sansha_existing_b2b_vat'] = (existing.id, taxpayer.id, vat, taxpayer.country_id.id)
+
+    def _magento_apply_verified_b2b_eu_position(self, item, instance, order_vals):
+        """Use the configured Intra-EU B2B position for staff-verified VAT.
+
+        Do not set VIES flags or modify fiscal positions on contacts. Limit
+        this to existing, matched wholesale accounts and same-country
+        billing/delivery in another EU member state. Other cross-border
+        arrangements use the standard fiscal rules, not an inferred exemption.
+        """
+        snapshot = item.get('_sansha_existing_b2b_vat')
+        if not snapshot or not self._magento_verified_b2b_channel(item, instance):
+            return
+        company = instance.company_id
+        origin = company.account_fiscal_country_id or company.country_id
+        eu = self.env.ref('base.europe').country_ids
+        Partner = self.env['res.partner'].with_company(company)
+        partner = Partner.browse(order_vals.get('partner_id'))
+        invoice = Partner.browse(order_vals.get('partner_invoice_id'))
+        delivery = Partner.browse(order_vals.get('partner_shipping_id')) or invoice
+        taxpayer = partner.commercial_partner_id
+        country = taxpayer.country_id
+        if not country or origin.code != 'FR' or country == origin or country not in eu:
+            return
+        vat = self._magento_normalized_vat(taxpayer.vat)
+        if snapshot != (partner.id, taxpayer.id, vat, country.id):
+            item['_sansha_destination_fiscal_position_error'] = "Existing B2B VAT identity changed during import; review"
+            return
+        if invoice.country_id != country or delivery.country_id != country:
+            # Do not silently use domestic/OSS tax or zero for triangular supplies.
+            item['_sansha_destination_fiscal_position_error'] = "Verified B2B VAT with different billing/delivery country; review"
+            return
+        code = country.code
+        prefix = 'EL' if code == 'GR' else code
+        raw_shipping = (item.get('extension_attributes') or {}).get('shipping_assignments') or []
+        raw_invoice = item.get('billing_address') or {}
+        raw_addresses = [raw_invoice] + [(a.get('shipping') or {}).get('address') or {} for a in raw_shipping]
+        declared_vats = [a.get('vat_id') or a.get('taxvat') for a in raw_addresses]
+        declared_vats += [item.get('customer_taxvat'), item.get('taxvat')]
+        if (not vat.startswith(prefix) or not any(c.isdigit() for c in vat[2:])
+                or not raw_shipping or any(a.get('country_id') != code for a in raw_addresses)
+                or any(self._magento_normalized_vat(v) != vat for v in declared_vats if v)
+                or any(self._magento_normalized_vat(p.vat) != vat
+                       for p in (invoice | delivery) if p.vat)):
+            item['_sansha_destination_fiscal_position_error'] = "Verified B2B VAT or country conflict; review"
+            return
+        Fiscal = self.env['account.fiscal.position'].with_company(company).with_context(lang='en_US')
+        positions = Fiscal.search(Fiscal._check_company_domain(company) + [
+            ('name', '=', 'EU no tax'), ('auto_apply', '=', True), ('vat_required', '=', True),
+            ('country_group_id.country_ids', 'in', [country.id]),
+        ]).filtered(lambda p: (not p.country_id or p.country_id == country)
+                    and (not delivery.state_id or delivery.state_id not in p.country_group_id.exclude_state_ids)
+                    and not p.state_ids and not p.zip_from and not p.zip_to)
+        positions = positions.filtered(lambda p: bool(p.tax_ids.filtered(
+            lambda t: t.active and t.type_tax_use == 'sale' and t.name == '0% EU G'
+            and t.amount_type == 'percent' and not t.amount)))
+        if len(positions) != 1:
+            item['_sansha_destination_fiscal_position_error'] = "No unique configured EU no tax / 0% EU G fiscal position for verified B2B"
+            return
+        position = positions
+        manual = delivery.property_account_position_id or partner.property_account_position_id
+        if manual and manual != position:
+            item['_sansha_destination_fiscal_position_error'] = "Manually configured fiscal position conflicts with verified EU B2B VAT; review"
+            return
+        order_vals['fiscal_position_id'] = position.id
+        item['_sansha_destination_fiscal_position_id'] = position.id
+        item['_sansha_b2b_exempt_position_id'] = position.id
 
     def _magento_apply_destination_fiscal_position(self, item, instance, order_vals):
         """For taxable EU consumer imports, use the configured destination position.
@@ -533,7 +662,7 @@ class SaleOrder(models.Model):
         return True
 
     def _magento_b2b_net_invoice(self, item, instance, order):
-        """Sansha B2B: bank transfer AFTER the final Odoo invoice, in any country.
+        """Sansha domestic French B2B: bank transfer AFTER the final Odoo invoice.
 
         All other imports retain the original Magento gross/VAT comparison.
         Use the verified B2B website, exact store identity and original addresses,
@@ -616,22 +745,16 @@ class SaleOrder(models.Model):
             lambda t: t.amount or t.amount_type == 'group')
         if not taxes:
             return False
-        if destination == origin:
-            # Preserve the existing domestic B2B rule.
-            if position_country and position_country != origin:
-                return False
-            if any(t.country_id != origin for t in taxes):
-                return False
-        else:
-            # Odoo OSS taxes can have the company's country_id (FR even for
-            # Spanish or Bulgarian VAT). Validate the actual mapped tax IDs,
-            # not the numeric rate or account.tax.country_id alone. Positive
-            # VAT abroad requires an explicit destination fiscal position.
-            # Genuine VAT-exempt orders still pass the ordinary strict check.
-            if not position or position_country != destination:
-                return False
-            if taxes - position.tax_ids:
-                return False
+        # Only French domestic B2B may differ from the Magento gross total.
+        # Never let a foreign B2B import with zero Magento VAT silently use
+        # a positive OSS tax, even when the exemption selection was skipped.
+        # Foreign zero-VAT orders use the ordinary strict gross/VAT check.
+        if origin.code != 'FR' or destination != origin or billing_country != origin:
+            return False
+        if position_country and position_country != origin:
+            return False
+        if any(t.country_id != origin for t in taxes):
+            return False
         return True
 
     def _magento_validate_import_amounts(self, item, instance, log_line, line_id):
@@ -661,9 +784,21 @@ class SaleOrder(models.Model):
                 if unexpected:
                     mismatches.append("Incorrect destination tax IDs %s for %s" % (
                         unexpected.ids, position.display_name))
+        exempt_position = item.get('_sansha_b2b_exempt_position_id')
+        if exempt_position:
+            position = self.env['account.fiscal.position'].browse(exempt_position)
+            if order.fiscal_position_id != position or not currency.is_zero(order.amount_tax):
+                mismatches.append("Verified EU B2B order must use the configured zero-tax fiscal position")
+            taxes = order.order_line.tax_ids
+            if (taxes - position.tax_ids or taxes.filtered(
+                    lambda t: t.amount or t.amount_type == 'group')):
+                mismatches.append("Incorrect tax records on verified EU B2B order")
+            if order.order_line.filtered(lambda l: l.magento_sale_order_line_ref and
+                    l.price_unit > 0 and not l.tax_ids):
+                mismatches.append("Missing configured zero-tax record on verified EU B2B product")
         # No change to the original gross/VAT check except for explicitly
         # identified unpaid B2B orders with zero Magento VAT and verified tax mapping.
-        if (expected_tax == 0.0 and expected_total is not None
+        if (not exempt_position and expected_tax == 0.0 and expected_total is not None
                 and self._magento_b2b_net_invoice(item, instance, order)):
             if currency.compare_amounts(order.amount_untaxed, expected_total):
                 mismatches.append("B2B Net Total Magento=%s Odoo=%s" % (
