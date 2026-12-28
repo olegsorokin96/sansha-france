@@ -532,12 +532,13 @@ class SaleOrder(models.Model):
             lines.create(vals)
         return True
 
-    def _magento_fr_b2b_net_invoice(self, item, instance, order):
-        """Narrow Sansha policy: domestic French B2B, bank transfer AFTER Odoo invoice.
+    def _magento_b2b_net_invoice(self, item, instance, order):
+        """Sansha B2B: bank transfer AFTER the final Odoo invoice, in any country.
 
         All other imports retain the original Magento gross/VAT comparison.
-        Use the mapped website, exact Magento store identity and both source
-        order addresses, never the order number, email, tax rate or pricelist.
+        Use the verified B2B website, exact store identity and original addresses,
+        never the order number, email, tax rate or pricelist. Keep the existing
+        Odoo fiscal position; do not infer a rate or change customer tax settings.
         """
         # Verified on Sansha France Stage (website 7, three language views).
         stores = {'20': 'b2beu_fr', '7': 'b2beu_en', '21': 'b2beu_es'}
@@ -575,14 +576,18 @@ class SaleOrder(models.Model):
         if not order.auto_workflow_process_id or order.auto_workflow_process_id.register_payment:
             return False
         origin = order.company_id.account_fiscal_country_id or order.company_id.country_id
-        if (order.company_id != instance.company_id or origin.code != 'FR'
-                or (item.get('billing_address') or {}).get('country_id') != 'FR'
-                or order.partner_invoice_id.country_id.code != 'FR'
-                or order.partner_shipping_id.country_id.code != 'FR'):
+        billing_country = order.partner_invoice_id.country_id
+        destination = order.partner_shipping_id.country_id
+        if (order.company_id != instance.company_id or not origin
+                or not billing_country or not destination
+                or (item.get('billing_address') or {}).get('country_id') != billing_country.code):
             return False
+        # The language/store does not determine the tax jurisdiction. Check
+        # each original shipping address against the address Odoo actually uses;
+        # billing and shipping may legitimately be in different countries.
         shipping = (item.get('extension_attributes') or {}).get('shipping_assignments') or []
         if not shipping or any(
-                (((a.get('shipping') or {}).get('address') or {}).get('country_id') != 'FR')
+                (((a.get('shipping') or {}).get('address') or {}).get('country_id') != destination.code)
                 for a in shipping):
             return False
         # Both currencies must agree that nothing has been charged/refunded.
@@ -605,13 +610,28 @@ class SaleOrder(models.Model):
                 item, item.get('_sansha_allocated_discount', 0.0), base))
                 or additional_charge_rows(item, base, order.currency_id.rounding)):
             return False
-        position_country = order.fiscal_position_id.country_id
-        if position_country and position_country != origin:
-            return False
+        position = order.fiscal_position_id
+        position_country = position.country_id
         taxes = order.order_line.tax_ids.filtered(
             lambda t: t.amount or t.amount_type == 'group')
-        if not taxes or any(t.country_id != origin for t in taxes):
+        if not taxes:
             return False
+        if destination == origin:
+            # Preserve the existing domestic B2B rule.
+            if position_country and position_country != origin:
+                return False
+            if any(t.country_id != origin for t in taxes):
+                return False
+        else:
+            # Odoo OSS taxes can have the company's country_id (FR even for
+            # Spanish or Bulgarian VAT). Validate the actual mapped tax IDs,
+            # not the numeric rate or account.tax.country_id alone. Positive
+            # VAT abroad requires an explicit destination fiscal position.
+            # Genuine VAT-exempt orders still pass the ordinary strict check.
+            if not position or position_country != destination:
+                return False
+            if taxes - position.tax_ids:
+                return False
         return True
 
     def _magento_validate_import_amounts(self, item, instance, log_line, line_id):
@@ -641,12 +661,12 @@ class SaleOrder(models.Model):
                 if unexpected:
                     mismatches.append("Incorrect destination tax IDs %s for %s" % (
                         unexpected.ids, position.display_name))
-        # No change to the original check except for explicitly identified,
-        # unpaid, domestic French B2B orders with zero Magento VAT.
+        # No change to the original gross/VAT check except for explicitly
+        # identified unpaid B2B orders with zero Magento VAT and verified tax mapping.
         if (expected_tax == 0.0 and expected_total is not None
-                and self._magento_fr_b2b_net_invoice(item, instance, order)):
+                and self._magento_b2b_net_invoice(item, instance, order)):
             if currency.compare_amounts(order.amount_untaxed, expected_total):
-                mismatches.append("French B2B Net Total Magento=%s Odoo=%s" % (
+                mismatches.append("B2B Net Total Magento=%s Odoo=%s" % (
                     expected_total, order.amount_untaxed))
         else:
             if expected_total is None or currency.compare_amounts(order.amount_total, expected_total):
